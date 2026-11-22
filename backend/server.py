@@ -139,8 +139,8 @@ def capture_errors(name):
     """Compare a saved capture's hand with a letter's ground truth.
 
     Usage: /api/errors/<name>?letter=B. The letter stands in for the
-    classifier until it exists. Runs normalize.py, then signage_err.py, and
-    returns the error data.
+    classifier until it exists. Runs normalize.py, then signage_err.py, saves
+    the result next to the capture as <name>_errors.json, and returns it.
     """
     path = RAW_DIR / f"{name}.json"
     if not NAME_PATTERN.fullmatch(name) or not path.exists():
@@ -170,7 +170,10 @@ def capture_errors(name):
         user_world=hand["world_landmarks"],
         ref_world=ground_truth["world_landmarks"],
     )
-    return jsonify(name=name, letter=letter.strip().upper(), errors=errors)
+    result = {"name": name, "letter": letter.strip().upper(), "errors": errors}
+    # Saved only when feedback is requested; a later request replaces it
+    (RAW_DIR / f"{name}_errors.json").write_text(json.dumps(result, indent=2))
+    return jsonify(result)
 
 
 if __name__ == "__main__":
