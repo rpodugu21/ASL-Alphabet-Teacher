@@ -1,5 +1,5 @@
 // Camera view and capture. Captured photos are sent to the local backend,
-// which saves them to data/raw/ and runs Hand Landmarker on them.
+// which saves them to backend/data/raw/ and runs Hand Landmarker on them.
 
 import { createFeedback } from "./feedback/feedback.js";
 import { saveCapture } from "./api.js";

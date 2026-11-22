@@ -1,6 +1,6 @@
 // All calls to the local backend (backend/server.py).
 
-// Saves a PNG to data/raw/ and runs Hand Landmarker on it.
+// Saves a PNG to backend/data/raw/ and runs Hand Landmarker on it.
 // Returns { name, annotation }.
 export async function saveCapture(blob) {
   const res = await fetch("/api/capture", {

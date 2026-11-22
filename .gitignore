@@ -1,6 +1,6 @@
 # Captured photos stay local
-data/raw/*
-!data/raw/README.md
+backend/data/raw/*
+!backend/data/raw/README.md
 
 # Python
 .venv/

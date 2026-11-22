@@ -1,5 +1,5 @@
 // Bottom-right thumbnail and full-screen viewer.
-// Photos are loaded from data/raw/ through the backend and drawn with their
+// Photos are loaded from backend/data/raw/ through the backend and drawn with their
 // Hand Landmarker annotation on top.
 
 import { getAnnotation, imageUrl, listCaptures } from "./api.js";
@@ -112,7 +112,7 @@ function draw(img, annotation) {
   ctx.lineCap = "round";
 
   for (const hand of annotation.hands) {
-    const points = hand.landmarks.map((p) => [p.x * w, p.y * h]);
+    const points = hand.normalized_landmarks.map((p) => [p.x * w, p.y * h]);
 
     ctx.strokeStyle = "#4ade80";
     ctx.beginPath();
