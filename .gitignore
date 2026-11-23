@@ -42,3 +42,10 @@
 !/backend/ground_truth_letters/ground_truth_X.json
 !/backend/ground_truth_letters/ground_truth_Y.json
 !/backend/ground_truth_letters/ground_truth_Z.json
+# Captured photos stay local
+backend/data/raw/*
+!backend/data/raw/README.md
+
+# Python
+.venv/
+__pycache__/

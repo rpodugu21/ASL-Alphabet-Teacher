@@ -1,4 +1,5 @@
 # Backend
+<<<<<<< HEAD
 
 ## Requirements
 
@@ -196,3 +197,9 @@ make clean-output    # Remove generated samples and visualizations
 Normalization translates to the target palm, uniformly scales using wrist to
 middle-MCP distance, and horizontally mirrors samples when their handedness
 differs from the ground truth.
+=======
+start backend server: 
+* cd into main Project folder
+* run: 
+.venv\Scripts\python backend\server.py
+>>>>>>> main
