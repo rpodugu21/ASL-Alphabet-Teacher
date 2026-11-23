@@ -18,8 +18,8 @@ from flask import Flask, abort, jsonify, request, send_from_directory
 from mediapipe.tasks.python import BaseOptions
 from mediapipe.tasks.python.vision import HandLandmarker, HandLandmarkerOptions, RunningMode
 
-from feedback.normalize import NormalizationError, load_ground_truth, normalize_payload
-from feedback.signage_err import compute_errors
+from feedback.normalize import NormalizationError, load_ground_truth
+from feedback.feedback import evaluate_feedback
 
 BACKEND_DIR = Path(__file__).resolve().parent
 ROOT = BACKEND_DIR.parent
@@ -154,23 +154,23 @@ def capture_errors(name):
     letter = request.args.get("letter", "")
     try:
         ground_truth = load_ground_truth(letter)
-        normalized = normalize_payload(
+        evaluated = evaluate_feedback(
             hand,
             letter,
             ground_truth,
             sample_image_size=(capture["width"], capture["height"]),
             reference_image_size=GROUND_TRUTH_IMAGE_SIZE,
+            user_world=hand["world_landmarks"],
+            ref_world=ground_truth["world_landmarks"],
         )
     except NormalizationError as error:
         abort(400, str(error))
 
-    errors = compute_errors(
-        normalized,
-        ground_truth,
-        user_world=hand["world_landmarks"],
-        ref_world=ground_truth["world_landmarks"],
-    )
-    result = {"name": name, "letter": letter.strip().upper(), "errors": errors}
+    result = {
+        "name": name,
+        "letter": letter.strip().upper(),
+        **evaluated,
+    }
     # Saved only when feedback is requested; a later request replaces it
     (RAW_DIR / f"{name}_errors.json").write_text(json.dumps(result, indent=2))
     return jsonify(result)

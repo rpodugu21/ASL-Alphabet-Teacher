@@ -1,130 +1,194 @@
 # Backend
-<<<<<<< HEAD
+
+The backend contains the hand-landmark comparison pipeline for the ASL
+Alphabet Teacher:
+
+```text
+captured/pre-classified hand
+        |
+        v
+normalize.py       align position, scale, and handedness
+        |
+        v
+signage_err.py     calculate signed geometric differences
+        |
+        v
+feedback.py        choose deterministic, human-readable corrections
+```
+
+The normalizer uses handedness internally. If the sample and reference have
+opposite handedness, it mirrors the sample before calculating errors. This
+prevents left/right differences from being reported as incorrect finger
+placement. Handedness is not included in learner-facing feedback.
 
 ## Requirements
 
-The backend is a small Python-only normalization and visualization workflow.
-
-Required:
+### Feedback tests and SVG reports
 
 - Python 3.10 or newer
-- GNU Make
-- The committed `ground_truth_letters/` directory with the canonical files:
-  `ground_truth_letters/ground_truth_<LETTER>.json`
-- WSL is recommended when running on Windows because the Makefile uses
-  Unix-style commands such as `rm`.
+- The canonical reference files in `ground_truth_letters/`
+- No third-party packages
 
-No third-party Python packages are required for the default workflow. SVG
-comparisons are generated directly by Python.
+### Camera server
 
-Optional:
-
-- `matplotlib` for interactive plots with `--show`
-
-Install the optional dependency in the active Python environment:
+The camera server additionally requires the packages in
+[requirements.txt](./requirements.txt):
 
 ```bash
-python3 -m pip install matplotlib
+python3 -m pip install -r requirements.txt
 ```
 
-## What the normalizer does
+The server also needs the MediaPipe model at:
 
-For a classified hand sample, the normalizer:
+```text
+backend/models/hand_landmarker.task
+```
 
-1. Validates the 21 MediaPipe landmarks.
-2. Uses landmarks `0, 5, 9, 13, 17` to calculate the palm center.
-3. Corrects image-landmark aspect ratio when image dimensions are supplied.
-4. Mirrors the sample horizontally when its handedness differs from the
-   ground-truth handedness.
-5. Uniformly scales using the wrist-to-middle-MCP distance.
-6. Translates the result into the selected letter's ground-truth coordinate
-   frame.
+The model is intentionally not committed to Git.
 
-The original landmark deviations are preserved. The normalizer does not rotate
-or force individual joints onto the ground truth.
+On Windows, WSL is recommended. Run commands from the repository root using
+the Linux path:
 
-## Run the complete workflow
+```bash
+cd /home/david/computer-vision/project
+```
 
-From WSL:
+## Run the feedback report generator
+
+Pre-classified JSON samples are already available in:
+
+- `edge_samples/`
+- `severe_samples/`
+
+Generate one SVG report for every sample:
+
+```bash
+cd /home/david/computer-vision/project
+python3 backend/test_feedback.py \
+  --reports-dir backend/feedback_reports
+```
+
+Each report contains:
+
+- The input hand
+- The reference hand for the classified letter
+- Palm roll, pitch, and yaw errors
+- Mean landmark distance
+- Human-readable feedback corrections
+
+Open an individual report in a browser, for example:
+
+```text
+backend/feedback_reports/C_bent_ring.svg
+```
+
+Generated reports are ignored by Git. To use a different output directory:
+
+```bash
+python3 backend/test_feedback.py --reports-dir /tmp/asl-feedback-reports
+```
+
+To process only a selected sample directory from Python:
+
+```python
+from pathlib import Path
+from test_feedback import generate_feedback_reports
+
+generate_feedback_reports(
+    sample_dirs=(Path("backend/edge_samples"),),
+    output_dir=Path("backend/feedback_reports"),
+)
+```
+
+## Run tests
+
+From the repository root:
+
+```bash
+python3 -m unittest discover \
+  -s backend \
+  -p 'test*.py'
+```
+
+The tests cover:
+
+- Deterministic correction priority
+- Signed correction direction
+- Suppression of unreliable finger measurements
+- Correct/no-correction output
+- Left-hand mirroring against a right-hand reference
+- End-to-end processing of a pre-classified sample
+- SVG report generation
+
+## Generate sample inputs
+
+The sample generator creates five regular cases and two severe cases for each
+letter:
+
+```bash
+cd /home/david/computer-vision/project/backend
+python3 make_edge_samples.py
+```
+
+This writes:
+
+- `edge_samples/`: pose, scale, handedness, and bent-finger variations
+- `severe_samples/`: larger pose and finger deviations
+
+The generated samples are pre-classified. Their `classification` field selects
+the reference letter, and `source_ground_truth` contains the reference
+landmarks used by the test driver.
+
+## Normalize-only visual comparisons
+
+The older normalization visualization can be run for one sample:
+
+```bash
+python3 backend/test_normalize.py \
+  --input backend/edge_samples/B_bent_ring.json \
+  --save B_bent_ring_normalization.svg
+```
+
+The SVG shows the original input, normalized input, and ground-truth hand.
+
+The Makefile can regenerate and compare all sample sets:
 
 ```bash
 cd /home/david/computer-vision/project/backend
 make all
 ```
 
-This will:
-
-- Generate 130 realistic edge-case samples in `edge_samples/`
-- Generate 52 more severe samples in `severe_samples/`
-- Normalize the regular generated samples
-- Normalize all realistic edge-case samples
-- Normalize all severe samples
-- Write SVG comparisons to:
-  - `output/`
-  - `output/edge/`
-  - `output/severe/`
-
-Generated samples and outputs are intentionally ignored by Git and can be
-recreated at any time.
-
-## Make targets
+Targets:
 
 ```bash
-make samples          # Generate sample_sets/, edge_samples/, severe_samples/
-make normalize        # Process sample_sets/
-make normalize-edge   # Process edge_samples/
-make normalize-severe # Process severe_samples/
-make all              # Run every generation and normalization step
-make clean-output     # Remove generated samples and visualizations
+make samples          # Generate edge_samples/ and severe_samples/
+make normalize        # Normalize sample_sets/
+make normalize-edge   # Normalize edge_samples/
+make normalize-severe # Normalize severe_samples/
+make clean-output     # Remove generated samples and normalization SVGs
 ```
 
-`make samples` regenerates all generated sample directories from the canonical
-ground-truth files.
+The Makefile's normalization output is written to:
 
-## Run one sample
+- `output/`
+- `output/edge/`
+- `output/severe/`
 
-The test script accepts a JSON payload containing `normalized_landmarks` and a
-classification:
-
-```bash
-python3 test_normalize.py \
-  --input sample_payload.json \
-  --letter B \
-  --save comparison.svg
-```
-
-If the payload contains `"classification"` or `"letter"`, `--letter` can be
-omitted:
-
-```bash
-python3 test_normalize.py \
-  --input edge_samples/B_bent_ring.json \
-  --save B_bent_ring.svg
-```
-
-The saved SVG contains input, normalized, and ground-truth hand diagrams.
-
-For an interactive Matplotlib window:
-
-```bash
-python3 test_normalize.py \
-  --input sample_payload.json \
-  --letter B \
-  --show
-```
+The feedback report generator is separate from `make all`; run the
+`test_feedback.py --reports-dir ...` command above when feedback reports are
+needed.
 
 ## Input payload format
 
-The payload should contain exactly 21 landmarks. Each landmark must have
-numeric `x`, `y`, and `z` values and may include an `id` from `0` through `20`.
-
-Example:
+A pre-classified payload contains 21 MediaPipe landmarks:
 
 ```json
 {
   "classification": "B",
   "handedness": {
-    "category": "Right"
+    "category": "Right",
+    "confidence": 1.0,
+    "index": 1
   },
   "normalized_landmarks": [
     {"id": 0, "x": 0.54, "y": 0.91, "z": 0.00}
@@ -132,34 +196,218 @@ Example:
 }
 ```
 
-The example is abbreviated; a real payload must include all 21 landmarks.
+The example is abbreviated. A real payload must contain all landmarks with
+IDs `0` through `20`, or 21 landmarks in MediaPipe order.
 
-Generated edge and severe payloads are self-contained and may include
-`source_ground_truth` as a second 21-landmark list. The normalizer uses that
-list when present; otherwise it loads `ground_truth_letters/ground_truth_<LETTER>.json`.
+Captured server annotations use the same structure inside each entry of the
+`hands` array and additionally contain `world_landmarks`.
 
-## Image landmark dimensions
+## Normalization
 
-For MediaPipe normalized image landmarks, pass both image sizes when calling
-the Python API:
+`feedback.normalize.normalize_payload()` aligns the input with the selected
+reference:
+
+1. Validates all 21 landmarks and finite `x`, `y`, and `z` values.
+2. Corrects unequal image-axis units when image dimensions are supplied.
+3. Calculates the palm center from landmarks `0, 5, 9, 13, 17`.
+4. Mirrors the sample horizontally when handedness differs.
+5. Uniformly scales using wrist-to-middle-MCP distance (`0` to `9`).
+6. Translates the sample into the reference coordinate frame.
+
+It does not force the user's joints to match the reference and does not remove
+rotation. Rotation is measured by the error calculator.
+
+For image landmarks, pass both image sizes:
 
 ```python
-from normalize import normalize_payload
+from feedback.normalize import normalize_payload
 
-result = normalize_payload(
-    payload,
+normalized = normalize_payload(
+    hand,
     "B",
+    ground_truth,
     sample_image_size=(1280, 720),
-    reference_image_size=(640, 480),
+    reference_image_size=(200, 200),
 )
 ```
 
-Do not mix image landmarks and world landmarks. Omit image sizes for world
-landmarks or coordinates that already use equal axis units.
+Do not mix image landmarks and world landmarks. Omit image sizes when the
+coordinates already use equal axis units.
 
-## Repository data policy
+## Error calculation
 
-Only the canonical single-letter ground-truth files are intended to be saved:
+`feedback.signage_err.compute_errors()` compares normalized input landmarks
+with the reference. Every signed measurement uses:
+
+```text
+user_minus_ref = user_value - ref_value
+```
+
+The output includes:
+
+- `palm_rot`: palm roll, pitch, and yaw
+- `joint_angle`: bend differences at the 15 joints
+- `bone_angle_err`: direction and length differences for 20 bones
+- `fingertip_dist_err`: fingertip gaps
+- `thumb_joint_dist_err`: thumb placement
+- `finger_spread_angle_err`: neighboring finger spread
+- `landmark_pos_err`: residual landmark distances
+- `meas_reliable`: whether palm/finger measurements are trustworthy
+
+Distances are normalized to palm length. Angles are in degrees. Depth-based
+measurements include a confidence value because MediaPipe depth is estimated
+from one image.
+
+Example:
+
+```python
+from feedback.signage_err import compute_errors
+
+errors = compute_errors(
+    normalized,
+    ground_truth,
+    user_world=hand.get("world_landmarks"),
+    ref_world=ground_truth.get("world_landmarks"),
+)
+```
+
+## Deterministic feedback
+
+`feedback.feedback.build_feedback()` consumes only the calculated error object.
+It does not recalculate geometry or use a language model.
+
+Corrections are selected by priority:
+
+1. Palm orientation reliability
+2. Palm roll, pitch, and yaw
+3. Joint bending
+4. Fingertip and thumb spacing
+5. Finger spread
+6. Overall residual hand shape
+
+Only the highest-ranked corrections are returned, with a default maximum of
+three. Finger corrections are suppressed when the palm makes those
+measurements unreliable.
+
+Example:
+
+```python
+from feedback.feedback import build_feedback
+
+feedback = build_feedback(errors)
+```
+
+The result has this shape:
+
+```json
+{
+  "status": "needs_correction",
+  "corrections": [
+    {
+      "type": "finger_spacing",
+      "priority": 3,
+      "score": 1.7388,
+      "measurement": "fingertip_dist_err.RING_PINKY",
+      "error": -0.1391,
+      "message": "Your ring finger and pinky are too close together. Please move them farther apart."
+    }
+  ],
+  "lines": [
+    "Your ring finger and pinky are too close together. Please move them farther apart."
+  ]
+}
+```
+
+For a good match:
+
+```json
+{
+  "status": "correct",
+  "corrections": [],
+  "lines": ["Good match. Hold this hand position."]
+}
+```
+
+The thresholds are defined at the top of
+[feedback.py](./feedback/feedback.py). They are initial values and should be
+calibrated against labeled correct and incorrect samples.
+
+## Complete Python driver
+
+Use `evaluate_feedback()` when the caller should always perform normalization,
+error calculation, and feedback in the correct order:
+
+```python
+from feedback.feedback import evaluate_feedback
+
+result = evaluate_feedback(
+    hand,
+    "B",
+    ground_truth,
+    sample_image_size=(1280, 720),
+    reference_image_size=(200, 200),
+    user_world=hand.get("world_landmarks"),
+    ref_world=ground_truth.get("world_landmarks"),
+)
+
+print(result["feedback"]["lines"])
+```
+
+The returned object contains:
+
+- `normalized`
+- `errors`
+- `feedback`
+
+## Camera server
+
+Start the local Flask server from the repository root:
+
+```bash
+python3 backend/server.py
+```
+
+Then open:
+
+```text
+http://localhost:5000
+```
+
+The server:
+
+- Serves the frontend
+- Captures PNG images
+- Runs MediaPipe Hand Landmarker
+- Saves captures under `backend/data/raw/`
+- Compares a capture with a selected letter
+
+Relevant endpoints:
+
+```text
+POST /api/capture
+GET  /api/captures
+GET  /api/captures/<timestamp>.png
+GET  /api/captures/<timestamp>.json
+GET  /api/errors/<timestamp>?letter=B
+```
+
+The error endpoint runs the complete driver and returns:
+
+```json
+{
+  "name": "2026-10-28_14-03-22-512",
+  "letter": "B",
+  "errors": {},
+  "feedback": {}
+}
+```
+
+The exact capture name is returned by `POST /api/capture` and can also be
+listed with `GET /api/captures`.
+
+## Ground-truth and generated-data policy
+
+The canonical letter references are:
 
 ```text
 backend/ground_truth_letters/ground_truth_A.json
@@ -167,39 +415,14 @@ backend/ground_truth_letters/ground_truth_A.json
 backend/ground_truth_letters/ground_truth_Z.json
 ```
 
-The model, training data, ground-truth source files, generated sample sets,
-and visualization outputs are ignored by `.gitignore`.
+The following are local/generated data and are ignored by Git:
 
-Run the complete workflow from WSL:
+- MediaPipe model files
+- Source datasets and archives
+- Captured photos and annotations
+- Generated edge/severe samples
+- Normalization output
+- Feedback SVG reports
 
-```bash
-make all
-```
-
-This creates near-ground-truth edge-case samples with realistic pose variation,
-larger hands, opposite handedness, and individual-finger deviations, then writes SVG comparisons to `output/` and
-`output/edge/`.
-
-The full workflow also creates a separate `severe_samples/` set with
-substantially larger scale, tilt, translation, depth noise, and finger
-deviations. Its comparisons are written to `output/severe/`.
-
-Individual targets:
-
-```bash
-make samples         # Generate edge_samples/
-make normalize       # Process sample_sets/
-make normalize-edge  # Process edge_samples/
-make normalize-severe # Process severe_samples/
-make clean-output    # Remove generated samples and visualizations
-```
-
-Normalization translates to the target palm, uniformly scales using wrist to
-middle-MCP distance, and horizontally mirrors samples when their handedness
-differs from the ground truth.
-=======
-start backend server: 
-* cd into main Project folder
-* run: 
-.venv\Scripts\python backend\server.py
->>>>>>> main
+If a generated directory is missing, recreate it with
+`make_edge_samples.py` or the report command described above.

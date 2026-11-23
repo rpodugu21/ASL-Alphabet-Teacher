@@ -45,6 +45,7 @@
 # Captured photos stay local
 backend/data/raw/*
 !backend/data/raw/README.md
+/feedback_reports/
 
 # Python
 .venv/
