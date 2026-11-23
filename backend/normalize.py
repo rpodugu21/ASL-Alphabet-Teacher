@@ -163,10 +163,19 @@ def _align(landmarks, letter, ground_truth, ground_truth_root,
     if (sample_image_size is None) != (reference_image_size is None):
         raise NormalizationError("Supply both image sizes, or neither.")
     sample = _landmark_sequence(landmarks)
-    target = _landmark_sequence(
-        load_ground_truth(letter, ground_truth_root)
-        if ground_truth is None else ground_truth
+    embedded_ground_truth = None
+    if ground_truth is None and isinstance(landmarks, Mapping):
+        embedded_ground_truth = landmarks.get("source_ground_truth")
+        if not isinstance(embedded_ground_truth, (Mapping, list)):
+            embedded_ground_truth = None
+    target_payload = (
+        ground_truth
+        if ground_truth is not None
+        else embedded_ground_truth
+        if embedded_ground_truth is not None
+        else load_ground_truth(letter, ground_truth_root)
     )
+    target = _landmark_sequence(target_payload)
     sample_factors = _axis_factors(sample_image_size)
     target_factors = _axis_factors(reference_image_size)
     sample_xyz = _geometry(sample, sample_factors)
@@ -180,10 +189,9 @@ def _align(landmarks, letter, ground_truth, ground_truth_root,
     target_hand = (
         reference_handedness.strip().lower()
         if isinstance(reference_handedness, str)
-        else _handedness(
-            load_ground_truth(letter, ground_truth_root)
-            if ground_truth is None else ground_truth
-        )
+        else _handedness(target_payload)
+        if isinstance(target_payload, Mapping)
+        else _handedness(load_ground_truth(letter, ground_truth_root))
     )
     if sample_hand not in {None, "left", "right"}:
         raise NormalizationError("sample_handedness must be 'Left' or 'Right'.")

@@ -133,6 +133,10 @@ Example:
 
 The example is abbreviated; a real payload must include all 21 landmarks.
 
+Generated edge and severe payloads are self-contained and may include
+`source_ground_truth` as a second 21-landmark list. The normalizer uses that
+list when present; otherwise it loads `ground_truth_letters/ground_truth_<LETTER>.json`.
+
 ## Image landmark dimensions
 
 For MediaPipe normalized image landmarks, pass both image sizes when calling

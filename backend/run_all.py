@@ -6,7 +6,7 @@ import argparse
 import json
 from pathlib import Path
 
-from normalize import load_ground_truth, normalize_payload
+from normalize import normalize_payload
 from test_normalize import _write_svg
 
 
@@ -26,13 +26,21 @@ def main() -> None:
         letter = payload.get("classification") or payload.get("letter")
         if not isinstance(letter, str):
             raise SystemExit(f"Missing classification in {source}")
-        target = load_ground_truth(letter)
+        target = payload.get("source_ground_truth")
         normalized = normalize_payload(payload, letter)
+        if target is None:
+            from normalize import load_ground_truth
+            target = load_ground_truth(letter)["normalized_landmarks"]
+        elif isinstance(target, dict):
+            target = target["normalized_landmarks"]
+        elif not isinstance(target, list):
+            from normalize import load_ground_truth
+            target = load_ground_truth(letter)["normalized_landmarks"]
         destination = args.output_dir / f"{source.stem}.svg"
         _write_svg(
             payload["normalized_landmarks"],
             normalized["normalized_landmarks"],
-            target["normalized_landmarks"],
+            target,
             str(destination),
         )
         print(f"{source.name} -> {destination.name}")

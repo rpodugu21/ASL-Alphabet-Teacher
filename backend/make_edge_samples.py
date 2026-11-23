@@ -84,7 +84,10 @@ def make_sample(
             x = 2 * center[0] - x
         points.append({**point, "x": x, "y": y, "z": z})
     result["normalized_landmarks"] = points
-    result["source_ground_truth"] = f"backend/ground_truth_letters/ground_truth_{letter}.json"
+    result["source_ground_truth"] = [
+        {key: value for key, value in point.items()}
+        for point in payload["normalized_landmarks"]
+    ]
     return result
 
 
@@ -121,9 +124,9 @@ def main() -> None:
     OUTPUT.mkdir(exist_ok=True)
     SEVERE_OUTPUT.mkdir(exist_ok=True)
     for existing in OUTPUT.glob("*.json"):
-        existing.unlink()
+        existing.unlink(missing_ok=True)
     for existing in SEVERE_OUTPUT.glob("*.json"):
-        existing.unlink()
+        existing.unlink(missing_ok=True)
     for code in range(ord("A"), ord("Z") + 1):
         letter = chr(code)
         path = GROUND_TRUTH / f"ground_truth_{letter}.json"

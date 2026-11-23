@@ -114,9 +114,18 @@ def main() -> None:
     kwargs = {}
     if args.ground_truth_root is not None:
         kwargs["ground_truth_root"] = args.ground_truth_root
-    target_payload = load_ground_truth(letter, **kwargs)
-    result = normalize_payload(payload, letter, **kwargs)
-    target = target_payload["normalized_landmarks"]
+    embedded_target = payload.get("source_ground_truth")
+    if embedded_target is None:
+        target_payload = load_ground_truth(letter, **kwargs)
+        target = target_payload["normalized_landmarks"]
+    elif isinstance(embedded_target, dict):
+        target = embedded_target["normalized_landmarks"]
+    elif isinstance(embedded_target, list):
+        target = embedded_target
+    else:
+        target_payload = load_ground_truth(letter, **kwargs)
+        target = target_payload["normalized_landmarks"]
+    result = normalize_payload(payload, letter, ground_truth=target, **kwargs)
     sample = payload["normalized_landmarks"]
     print(f"Normalized {len(result['normalized_landmarks'])} landmarks for letter {letter.upper()}.")
     if args.show or args.save:
