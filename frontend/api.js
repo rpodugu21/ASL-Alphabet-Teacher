@@ -39,7 +39,7 @@ export async function analyzeFrame(blob) {
 // (feedback/normalize.py + signage_err.py). Returns { name, letter, errors }.
 export async function getErrors(name) {
   const res = await fetch(`/api/errors/${name}`);
-  if (!res.ok) throw new Error(`Comparing with the ground truth failed (${res.status})`);
+  if (!res.ok) throw new Error(`Checking the hand position failed (${res.status})`);
   return res.json();
 }
 

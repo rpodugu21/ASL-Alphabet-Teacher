@@ -32,6 +32,14 @@ FEEDBACK_THRESHOLDS = (
     "DISTANCE_THRESHOLD",
     "SPREAD_THRESHOLD_DEG",
     "MEAN_POSITION_THRESHOLD",
+    "REACH_THRESHOLD",
+    "U_RAISED_TOLERANCE",
+    "U_FOLDED_TOLERANCE",
+    "U_SPREAD_TOLERANCE",
+    "U_CROSS_TOLERANCE",
+    "U_THUMB_TOLERANCE",
+    "U_TUCK_DROP_TOLERANCE",
+    "U_TUCK_SIDE_TOLERANCE",
 )
 
 
@@ -97,10 +105,8 @@ def _threshold_metrics(samples: list[dict], scales: tuple[float, ...]) -> list[d
                 stack.enter_context(
                     patch.object(feedback_module, name, value * scale)
                 )
-            triggered = [
-                build_feedback(sample["errors"])["status"] == "needs_correction"
-                for sample in eligible
-            ]
+            statuses = [build_feedback(sample["errors"])["status"] for sample in eligible]
+            triggered = [status == "needs_correction" for status in statuses]
 
         correct_predictions = [
             (sample, did_trigger)
@@ -117,6 +123,7 @@ def _threshold_metrics(samples: list[dict], scales: tuple[float, ...]) -> list[d
             "images": len(samples),
             "feedback_eligible_hands": len(eligible),
             "triggered": sum(triggered),
+            "retry": statuses.count("retry"),
             "trigger_rate": sum(triggered) / len(eligible) if eligible else None,
             "classifier_correct_hands": len(correct_predictions),
             "trigger_rate_when_classifier_correct": (
@@ -245,7 +252,7 @@ def main() -> None:
         print(
             f"thresholds x{row['threshold_scale']:.2f}: "
             f"{row['triggered']}/{row['feedback_eligible_hands']} corrections "
-            f"({rate:.1%})"
+            f"({rate:.1%}), {row['retry']} asked for a clearer view"
         )
     print(
         "No optimal threshold is inferred: the folder labels identify letters, "

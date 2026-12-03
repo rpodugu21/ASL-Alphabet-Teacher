@@ -100,6 +100,11 @@ bends don't depend on where the hand is, its size, or its roll.
 - **`pitch`:** the bend toward or away from the camera, e.g. curling a finger into
   a palm that faces the camera. On screen that mostly just makes the finger look
   shorter, so this part needs z.
+- **`flexion`** measures the unsigned 3D angle between the bones. A larger
+  angle in the sample means the joint is more bent than in the reference.
+  The feedback uses this at finger hinges to choose “curl” or “straighten.”
+  With world landmarks it checks that the image landmarks support the direction.
+  The signed image-plane roll difference uses the shortest turn across ±180°.
 
 ### `bone_angle_err`: how far each of the 20 bones must rotate
 **Error type:** cosine similarity between bone vectors, reported as an angle
@@ -154,6 +159,11 @@ test, plus thresholds on the palm pitch and yaw errors.
 - **`joint_angle_ok` / `bone_angle_ok`:** false when any flag above is true. The
   feedback step should then correct the palm first.
 
+A nearly edge-on palm can reverse its apparent side with a few pixels of
+movement. A reversal needs clear palm projections on both hands to trigger a
+turn-over instruction. An ambiguous reversal between a clear and an edge-on
+view sets `ambiguous_palm_side`.
+
 ## Confidence
 
 Depth-based values (`pitch`, `yaw`) get a `confidence` from 0 to 1. It compares
@@ -175,6 +185,7 @@ correction. Its current starting thresholds are:
 | Palm roll | 35° |
 | Palm pitch or yaw | 40° |
 | Finger-joint bend | 40° |
+| Base-to-tip reach and aligned fingertip displacement | 0.25 palm lengths each |
 | Fingertip or thumb spacing | 0.35 palm lengths |
 | Finger spread | 30° |
 | Overall landmark position | 0.18 palm lengths |
@@ -183,3 +194,21 @@ These are initial values, not validated accuracy guarantees; tune them using
 labeled webcam examples. Corrections use qualitative amounts ("a little",
 "noticeably", or "a lot") instead of exposing angle measurements to learners.
 Depth-based finger feedback still requires adequate measurement confidence.
+
+For **U**, the palm check is followed by four handshape checks. The index
+and middle fingers should extend along the palm, lie side by side, and have
+no pronounced hook. The ring finger and pinky should be folded, with the
+thumb resting across them. The signed side-to-side distance between the
+raised fingertips is divided by their base-knuckle spacing, so the middle
+finger can be longer. For each folded finger, the system checks whether
+the tip hangs toward the wrist below the thumb and the last knuckle extends
+past the thumb on the pinky side. If both fingers need to curl farther, the
+learner gets one instruction covering both. [HandSpeak's U reference](https://www.handspeak.com/word/2480/)
+
+Both capture and live responses return `feedback.lines`. Each instruction
+should describe a movement the learner can make while looking at their own hand.
+A `correct` result
+means the pose met the checks within tolerance. A `retry` result requests a
+clearer view if the system cannot identify a reliable correction. Live mode
+uses the mirrored preview for clockwise and counterclockwise cues. The
+percentage shown on a saved photo is the classifier's recognition score.

@@ -27,7 +27,7 @@ export async function photoLines(name, annotation) {
   if (!annotation) return [];
   if (annotation.status !== "ok") return annotation.status ? statusLines(annotation) : [];
   const score = Math.round(annotation.classification_score * 100);
-  const letterLine = `Letter: ${annotation.predicted_letter} (${score}% sure)`;
+  const letterLine = `Letter: ${annotation.predicted_letter} (${score}% recognition confidence)`;
   try {
     // Also saved as backend/data/raw/<name>_errors.json
     const { errors, feedback } = await getErrors(name);
@@ -35,6 +35,6 @@ export async function photoLines(name, annotation) {
     return [letterLine, ...(feedback?.lines ?? [])];
   } catch (err) {
     console.error(err);
-    return [letterLine, "Could not compare with the reference hand."];
+    return [letterLine, "Could not check your finger positions. Try taking another photo."];
   }
 }

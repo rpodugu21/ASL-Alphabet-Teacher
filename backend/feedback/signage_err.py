@@ -74,6 +74,8 @@ bone_angle_err          : how far each of the 20 bones must rotate to point
 fingertip_dist_err      : gaps between fingertips (contact, closed circles).
 thumb_joint_dist_err    : where the thumb tip rests on the index/middle finger.
 finger_spread_angle_err : fanning between neighbouring fingers.
+finger_reach            : base-to-tip distance in palm lengths.
+u_handshape              : visible features of U, when U is the target.
 landmark_pos_err        : leftover distance of every landmark from the ref.
 meas_reliable           : whether the finger sections can be trusted.
 
@@ -230,6 +232,50 @@ def _angle3(u, v) -> float:
     return math.degrees(math.acos(max(-1.0, min(1.0, cosine))))
 
 
+def _u_handshape(points, palm_length):
+    """Measure U in the palm's image plane after aspect and handedness correction."""
+    palm = _vec(points, WRIST, MIDDLE_MCP)
+    length = _len2(palm)
+    if length < 0.4 * palm_length:
+        return None  # the wrist-to-knuckle axis points nearly into the camera
+
+    reach = {}
+    for name, (base, _, _, tip) in FINGERS.items():
+        if name != "THUMB":
+            dx, dy, _ = _vec(points, base, tip)
+            reach[name] = _r((dx * palm[0] + dy * palm[1]) / length**2)
+
+    # Measure side-to-side separation, ignoring the middle finger's extra
+    # length. Divide by the same two fingers' knuckle spacing. Crossing
+    # reverses their order and produces a negative ratio on either hand.
+    index, middle = _vec(points, 5, 8), _vec(points, 9, 12)
+    dx, dy = index[0] + middle[0], index[1] + middle[1]
+    bases, tips = _vec(points, 5, 9), _vec(points, 8, 12)
+    base_cross = dx * bases[1] - dy * bases[0]
+    gap_ratio = None
+    if abs(base_cross) > 0.08 * length * max(math.hypot(dx, dy), 1e-8):
+        gap_ratio = _r((dx * tips[1] - dy * tips[0]) / base_cross)
+
+    # Check the two folded fingers separately. A thumb near a ring knuckle
+    # can still leave both fingertips hanging below it. Use palm-relative
+    # axes so the measurements survive camera roll and either signing hand.
+    width = _vec(points, INDEX_MCP, PINKY_MCP)
+    width_cross = palm[0] * width[1] - palm[1] * width[0]
+    folded_fingers = {}
+    if abs(width_cross) > 0.20 * length**2:  # enough visible palm width
+        for name in ("RING", "PINKY"):
+            _, _, distal_knuckle, tip = FINGERS[name]
+            to_thumb = _vec(points, tip, 4)
+            to_knuckle = _vec(points, 4, distal_knuckle)
+            folded_fingers[name] = {
+                "tip_below_thumb": _r((to_thumb[0] * palm[0] + to_thumb[1] * palm[1]) / length**2),
+                "knuckle_past_thumb": _r((palm[0] * to_knuckle[1] - palm[1] * to_knuckle[0]) / width_cross),
+            }
+    thumb_gap = min(_len2(_vec(points, 4, i)) for i in (*FINGERS["RING"], *FINGERS["PINKY"]))
+    return {"reach": reach, "index_middle_gap_ratio": gap_ratio,
+            "thumb_gap": _r(thumb_gap / length), "folded_fingers": folded_fingers}
+
+
 def _tilt(v) -> float:
     """How far a bone tips out of the screen (deg); positive = its end is
     closer to the camera. atan2(depth change, on-screen length)."""
@@ -304,8 +350,9 @@ def compute_errors(
     to normalize_payload()'s "reference_axis_factors", else (1, 1, 1).
     include_labels: False drops every user_vs_ref phrase, leaving numbers only.
     """
-    if axis_factors is None and isinstance(user_landmarks, Mapping):
-        axis_factors = user_landmarks.get("normalization", {}).get("reference_axis_factors")
+    normalization = user_landmarks.get("normalization", {}) if isinstance(user_landmarks, Mapping) else {}
+    if axis_factors is None:
+        axis_factors = normalization.get("reference_axis_factors")
     factors = tuple(axis_factors) if axis_factors else (1.0, 1.0, 1.0)
     image_keys = ("normalized_landmarks", "landmarks")
     world_keys = ("world_landmarks", "landmarks")
@@ -380,9 +427,11 @@ def compute_errors(
         ) / palm_ref
 
     roll_misfit = sum(centered_gap(i) for i in PALM_IDS) / len(PALM_IDS)
+    mirrored = normalization.get("handedness", {}).get("mirrored", False)
     roll_entry = {
         "landmark_ids": list(PALM_IDS),
         "user_minus_ref": _r(palm_roll),
+        "capture_user_minus_ref": _r(-palm_roll if mirrored else palm_roll),
         "unit": "deg",
         "confidence": _r(max(0.0, 1.0 - roll_misfit)),
     }
@@ -454,7 +503,8 @@ def compute_errors(
             (_len2(_vec(user, joint, nxt)) / palm_user)
             / max(_len3(_vec(ref_d, joint, nxt)) / palm_ref_d, 1e-12)
         )
-        roll_diff = roll_user - roll_ref
+        # +179 and -179 degrees are only two degrees apart.
+        roll_diff = (roll_user - roll_ref + 180.0) % 360.0 - 180.0
         pitch_diff = pitch_user - pitch_ref
         roll_part = {"user_value": _r(roll_user), "ref_value": _r(roll_ref), "user_minus_ref": _r(roll_diff)}
         pitch_part = {
@@ -465,11 +515,26 @@ def compute_errors(
               "bent {n} more {way} on screen than ref")
         label(pitch_part, pitch_diff, "deg", "toward", "away from",
               "bent {n} more {way} camera than ref")
+        # Unsigned 3D bend is invariant to rolling the hand or changing the
+        # camera angle. Positive means the user's joint is more bent.
+        user_in, user_out = _vec(user_d, prev, joint), _vec(user_d, joint, nxt)
+        ref_in, ref_out = _vec(ref_d, prev, joint), _vec(ref_d, joint, nxt)
+        flexion = compare(
+            (prev, joint, nxt), _angle3(user_in, user_out), _angle3(ref_in, ref_out),
+            "deg", "more", "less", "joint bent {n} {way} than ref",
+            reliable=(min(_len3(user_in), _len3(user_out)) > 0.04 * palm_user_d and
+                      min(_len3(ref_in), _len3(ref_out)) > 0.04 * palm_ref_d),
+        )
+        if user_d is not user:
+            image_bend = _angle3(_vec(user, prev, joint), _vec(user, joint, nxt))
+            ref_image_bend = _angle3(_vec(ref, prev, joint), _vec(ref, joint, nxt))
+            flexion["image_user_minus_ref"] = _r(image_bend - ref_image_bend)
         joint_angle[name] = {
             "landmark_ids": [prev, joint, nxt],
             "unit": "deg",
             "roll": roll_part,
             "pitch": pitch_part,
+            "flexion": flexion,
         }
 
     # ------------------------------------------------------------------
@@ -541,6 +606,14 @@ def compute_errors(
         )
         for name, (i, j) in THUMB_JOINT_PAIRS.items()
     }
+    finger_reach = {
+        name: compare(
+            (base, tip), _len3(_vec(user_d, base, tip)) / palm_user_d,
+            _len3(_vec(ref_d, base, tip)) / palm_ref_d, "palm_len_ratio",
+            "farther from", "closer to", "tip {n} {way} its base than ref",
+        )
+        for name, (base, _, _, tip) in FINGERS.items()
+    }
 
     # ------------------------------------------------------------------
     # finger_spread_angle_err: fanning between neighbouring fingers.
@@ -552,9 +625,14 @@ def compute_errors(
     # they angle toward each other or cross (e.g. R). The side is taken from
     # the line between the two knuckles, so it works for either hand.
     def spread(points, a1, a2, b1, b2) -> float:
-        first_dir = _vec(points, a1, a2)
-        between = _turn(first_dir, _vec(points, a1, b1))
-        return _turn(first_dir, _vec(points, b1, b2)) * (1.0 if between > 0 else -1.0)
+        across = _vec(points, a1, b1)
+
+        def outward_lean(direction):
+            dot = direction[0] * across[0] + direction[1] * across[1]
+            cross = direction[0] * across[1] - direction[1] * across[0]
+            return math.degrees(math.atan2(dot, abs(cross)))
+
+        return outward_lean(_vec(points, b1, b2)) - outward_lean(_vec(points, a1, a2))
 
     finger_spread_angle_err = {}
     for name, ((a1, a2), (b1, b2)) in SPREAD_PAIRS.items():
@@ -565,6 +643,10 @@ def compute_errors(
             spread(ref, a1, a2, b1, b2),
             "deg", "wider apart", "closer together",
             f"{first} and {second} spread " + "{n} {way} than ref",
+            reliable=all(
+                min(_len2(_vec(p, a1, a2)), _len2(_vec(p, b1, b2)), _len2(_vec(p, a1, b1)))
+                > 0.08 * size for p, size in ((user, palm_user), (ref, palm_ref))
+            ),
         )
 
     # ------------------------------------------------------------------
@@ -597,21 +679,29 @@ def compute_errors(
         u, v = _vec(points, WRIST, INDEX_MCP), _vec(points, WRIST, PINKY_MCP)
         return u[0] * v[1] - u[1] * v[0]
 
-    palm_flipped = (palm_side(user) > 0) != (palm_side(ref) > 0)
+    user_side = palm_side(user) / palm_user**2
+    ref_side = palm_side(ref) / palm_ref**2
+    opposite_sides = user_side * ref_side < 0
+    # A nearly edge-on palm can change cross-product sign with a few pixels
+    # of jitter. Only prescribe turning the hand over when both sides are clear.
+    palm_flipped = opposite_sides and min(abs(user_side), abs(ref_side)) >= 0.10
+    ambiguous_side = opposite_sides and not palm_flipped and max(abs(user_side), abs(ref_side)) >= 0.10
     large_pitch = abs(pitch_entry["user_minus_ref"]) > LARGE_PITCH_DEG
     large_yaw = abs(yaw_entry["user_minus_ref"]) > LARGE_YAW_DEG
-    fingers_ok = not (palm_flipped or large_pitch or large_yaw)
+    fingers_ok = not (palm_flipped or ambiguous_side or large_pitch or large_yaw)
 
-    return {
+    result = {
         "palm_rot": {"roll": roll_entry, "pitch": pitch_entry, "yaw": yaw_entry},
         "joint_angle": joint_angle,
         "bone_angle_err": bone_angle_err,
         "fingertip_dist_err": fingertip_dist_err,
         "thumb_joint_dist_err": thumb_joint_dist_err,
         "finger_spread_angle_err": finger_spread_angle_err,
+        "finger_reach": finger_reach,
         "landmark_pos_err": landmark_pos_err,
         "meas_reliable": {
             "palm_flipped": palm_flipped,
+            "ambiguous_palm_side": ambiguous_side,
             "large_pitch": large_pitch,
             "large_yaw": large_yaw,
             "joint_angle_ok": fingers_ok,
@@ -619,3 +709,6 @@ def compute_errors(
         },
         "conventions": CONVENTIONS,
     }
+    if normalization.get("letter") == "U":
+        result["u_handshape"] = _u_handshape(user, palm_user)
+    return result

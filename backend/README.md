@@ -179,6 +179,8 @@ Evaluate classifier accuracy and confidence coverage:
 ```bash
 python3 backend/evaluate_classification.py
 python3 backend/evaluate_classification.py --samples 1000 --seed 42
+python3 backend/evaluate_classification.py \
+  --confidence-thresholds 0.4,0.55,0.7,0.8
 ```
 
 The classification score counts every image, including images where no
@@ -191,6 +193,8 @@ Evaluate feedback behavior on those real images:
 ```bash
 python3 backend/evaluate_feedback.py
 python3 backend/evaluate_feedback.py --samples 1000 --seed 42
+python3 backend/evaluate_feedback.py \
+  --threshold-scales 0.5,0.75,1,1.5,2
 ```
 
 This runs the feedback pipeline using each image folder's letter as its
@@ -334,14 +338,15 @@ Corrections are selected by priority:
 
 1. Palm orientation reliability
 2. Palm roll, pitch, and yaw
-3. Joint bending
-4. Fingertip and thumb spacing
-5. Finger spread
-6. Overall residual hand shape
+3. Finger bending and reach
+4. Fingertip spacing, thumb placement and finger spread
 
 Only the highest-ranked corrections are returned, with a default maximum of
-three. Finger corrections are suppressed when the palm makes those
-measurements unreliable.
+three, with one instruction per affected finger. U uses raised-finger
+alignment, folded-finger reach and thumb placement after the palm check.
+If the measurements give too little evidence to choose a correction or
+confirm a match, the result uses `status: "retry"` and a line asking for
+another view.
 
 Example:
 
@@ -360,14 +365,14 @@ The result has this shape:
     {
       "type": "finger_spacing",
       "priority": 3,
-      "score": 1.7388,
+      "score": 1.5,
       "measurement": "fingertip_dist_err.RING_PINKY",
-      "error": -0.1391,
-      "message": "Your ring finger and pinky are too close together. Please move them farther apart."
+      "error": -0.525,
+      "message": "Move your ring finger and pinky farther apart."
     }
   ],
   "lines": [
-    "Your ring finger and pinky are too close together. Please move them farther apart."
+    "Move your ring finger and pinky farther apart."
   ]
 }
 ```

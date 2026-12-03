@@ -1,13 +1,15 @@
 import argparse
 import html
 import json
+import math
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from evaluate_feedback import _threshold_metrics
 from feedback.feedback import build_feedback, evaluate_feedback
 from feedback.normalize import load_ground_truth
-from make_edge_samples import make_sample
+from make_edge_samples import make_sample, make_severe_sample
 
 BACKEND_DIR = Path(__file__).resolve().parent
 CONNECTIONS = (
@@ -56,6 +58,17 @@ def _points(payload):
         else payload
     )
     return [(float(point["x"]), float(point["y"])) for point in landmarks]
+
+
+def _rotate_about_joint(hand, ids, degrees):
+    points = hand["normalized_landmarks"]
+    pivot = points[ids[0]]
+    angle = math.radians(degrees)
+    for index in ids[1:]:
+        point = points[index]
+        x, y = point["x"] - pivot["x"], point["y"] - pivot["y"]
+        point["x"] = pivot["x"] + x * math.cos(angle) - y * math.sin(angle)
+        point["y"] = pivot["y"] + x * math.sin(angle) + y * math.cos(angle)
 
 
 def _hand_panel(points, x_offset, title, color):
@@ -139,9 +152,7 @@ def write_feedback_report(sample, result, destination):
         if not line:
             y += 12
             continue
-        css_class = "feedback" if line.startswith(
-            ("Adjust", "Perfect!", "Move", "Tilt", "Turn")
-        ) else "info"
+        css_class = "feedback" if line in feedback["lines"] else "info"
         if line.startswith(("Palm ", "Mean ")):
             css_class = "error"
         elements.append(
@@ -187,7 +198,7 @@ def generate_feedback_reports(
 class FeedbackTests(unittest.TestCase):
     def test_palm_correction_precedes_finger_correction(self):
         errors = _errors(
-            palm_rot={"roll": {"user_minus_ref": 15.0}},
+            palm_rot={"roll": {"user_minus_ref": 45.0}},
             fingertip_dist_err={"THUMB_INDEX": {"user_minus_ref": 0.4}},
         )
         feedback = build_feedback(errors)
@@ -196,11 +207,11 @@ class FeedbackTests(unittest.TestCase):
 
     def test_signed_spacing_error_selects_closer_instruction(self):
         feedback = build_feedback(_errors(
-            fingertip_dist_err={"THUMB_INDEX": {"user_minus_ref": 0.2}},
+            fingertip_dist_err={"THUMB_INDEX": {"user_minus_ref": 0.45}},
         ))
         self.assertIn("closer together", feedback["lines"][0])
 
-    def test_moderate_pose_differences_still_earn_perfect(self):
+    def test_small_pose_differences_are_accepted(self):
         feedback = build_feedback(_errors(
             palm_rot={
                 "roll": {"user_minus_ref": 10.0},
@@ -218,9 +229,9 @@ class FeedbackTests(unittest.TestCase):
             landmark_pos_err={"MEAN": {"dist_from_ref": 0.05}},
         ))
         self.assertEqual(feedback["status"], "correct")
-        self.assertEqual(feedback["lines"], ["Perfect! Hold this hand position."])
+        self.assertEqual(feedback["lines"], ["Good match. Hold this hand position."])
 
-    def test_moderate_pose_differences_still_earn_perfect(self):
+    def test_moderate_pose_differences_are_accepted(self):
         feedback = build_feedback(_errors(
             palm_rot={
                 "roll": {"user_minus_ref": 25.0},
@@ -238,7 +249,7 @@ class FeedbackTests(unittest.TestCase):
             landmark_pos_err={"MEAN": {"dist_from_ref": 0.12}},
         ))
         self.assertEqual(feedback["status"], "correct")
-        self.assertEqual(feedback["lines"], ["Perfect! Hold this hand position."])
+        self.assertEqual(feedback["lines"], ["Good match. Hold this hand position."])
 
     def test_feedback_triggers_only_at_larger_thresholds(self):
         feedback = build_feedback(_errors(
@@ -305,14 +316,15 @@ class FeedbackTests(unittest.TestCase):
             },
             meas_reliable={"joint_angle_ok": False, "bone_angle_ok": False},
         ))
-        self.assertEqual(feedback["status"], "correct")
+        self.assertEqual(feedback["status"], "retry")
+        self.assertEqual(feedback["corrections"], [])
 
     def test_correct_example_has_stable_positive_message(self):
         feedback = build_feedback(_errors())
         self.assertEqual(feedback, {
             "status": "correct",
             "corrections": [],
-            "lines": ["Perfect! Hold this hand position."],
+            "lines": ["Good match. Hold this hand position."],
         })
 
     def test_near_reference_samples_preserve_left_and_right_reference_hands(self):
@@ -324,10 +336,203 @@ class FeedbackTests(unittest.TestCase):
             result = evaluate_feedback(sample, "E", reference)
             self.assertEqual(result["feedback"]["status"], "correct")
 
+    def test_webcam_u_folded_fingers(self):
+        panels = json.loads((BACKEND_DIR / "testdata/u_webcam_landmarks.json").read_text())
+        expected = {
+            "left": ("correct", "Good U. Your index and middle fingers are up and together."),
+            "right": ("needs_correction", "Curl your ring finger and pinky under your thumb."),
+        }
+        self.assertCountEqual([p["panel"] for p in panels], expected)
+        for panel in panels:
+            status, message = expected[panel["panel"]]
+            for reflected in (False, True):
+                with self.subTest(panel=panel["panel"], reflected=reflected):
+                    hand = {"handedness": {"category": panel["handedness"]}}
+                    for key in ("normalized_landmarks", "world_landmarks"):
+                        hand[key] = [dict(zip("xyz", xyz)) for xyz in panel[key]]
+                    if reflected:
+                        hand["handedness"]["category"] = (
+                            "Left" if panel["handedness"] == "Right" else "Right")
+                        for point in hand["normalized_landmarks"]:
+                            point["x"] = 1 - point["x"]
+                        for point in hand["world_landmarks"]:
+                            point["x"] = -point["x"]
+                    result = evaluate_feedback(hand, "U", sample_image_size=panel["image_size"],
+                                               reference_image_size=(200, 200))
+                    self.assertEqual(result["feedback"]["status"], status)
+                    self.assertEqual(result["feedback"]["lines"], [message])
+                    if panel["panel"] == "right":
+                        self.assertEqual(result["feedback"]["corrections"][0]["fingers"], ["RING", "PINKY"])
+
+    def test_tucking_one_finger_clears_only_its_cue(self):
+        panels = json.loads((BACKEND_DIR / "testdata/u_webcam_landmarks.json").read_text())
+        panel = next(p for p in panels if p["panel"] == "right")
+        sample = {"handedness": {"category": panel["handedness"]},
+                  "normalized_landmarks": [dict(zip("xyz", xyz)) for xyz in panel["normalized_landmarks"]]}
+        cases = (
+            ((16,), ["Curl your pinky under your thumb."]),
+            ((20,), ["Curl your ring finger under your thumb."]),
+            ((16, 20), ["Good U. Your index and middle fingers are up and together."]),
+        )
+        for tips, expected in cases:
+            with self.subTest(tips=tips):
+                hand = {**sample, "normalized_landmarks": [p.copy() for p in sample["normalized_landmarks"]]}
+                points = hand["normalized_landmarks"]
+                for tip in tips:
+                    # Place the fingertip just under the thumb along the palm axis.
+                    for axis in ("x", "y"):
+                        points[tip][axis] = points[4][axis] - 0.15 * (points[9][axis] - points[0][axis])
+                result = evaluate_feedback(hand, "U", sample_image_size=panel["image_size"],
+                                           reference_image_size=(200, 200))
+                self.assertEqual(result["feedback"]["lines"], expected)
+
+    def test_sideways_and_retry_cues_stand_on_their_own(self):
+        for actual, target, expected in (
+            (70, 10, "Reduce the sideways bend in your index finger."),
+            (10, 70, "Bend your index finger a little farther to the side."),
+            (35, -35, "Angle your index finger to the opposite side."),
+        ):
+            errors = _errors(joint_angle={"INDEX_PIP": {
+                "roll": {"user_value": actual, "ref_value": target, "user_minus_ref": actual - target},
+                "pitch": {"user_minus_ref": 0},
+            }})
+            self.assertEqual(build_feedback(errors)["lines"], [expected])
+        errors = _errors(joint_angle={"INDEX_PIP": {
+            "roll": {"user_minus_ref": -60}, "pitch": {"user_minus_ref": 0}}})
+        feedback = build_feedback(errors)
+        self.assertEqual(feedback["status"], "retry")
+        self.assertEqual(feedback["lines"], ["Keep your whole hand and wrist in the frame and hold still for a moment."])
+        self.assertEqual(build_feedback(_errors(meas_reliable={"palm_flipped": True}))["lines"],
+                         ["Turn your hand over so the other side faces the camera."])
+
+    def test_u_cues_describe_the_changed_feature(self):
+        # Rotate only the named joints of a U. Keep each bone's length.
+        cases = (
+            ((5, 6, 7, 8), 20, "Bring your index and middle fingers together."),
+            ((7, 8), 95, "Straighten your index finger."),
+            ((10, 11, 12), 135, "Lift and straighten your middle finger."),
+            ((2, 3, 4), 130, "Rest your thumb across your folded fingers."),
+        )
+        for ids, angle, message in cases:
+            with self.subTest(ids=ids):
+                hand = load_ground_truth("U")
+                del hand["world_landmarks"]  # this perturbation uses the image landmarks
+                _rotate_about_joint(hand, ids, angle)
+                feedback = evaluate_feedback(hand, "U")["feedback"]
+                self.assertEqual(feedback["lines"], [message])
+
+    def test_u_with_only_ring_finger_raised(self):
+        hand = load_ground_truth("U")
+        del hand["world_landmarks"]
+        points = hand["normalized_landmarks"]
+        for offset in (1, 2, 3):
+            for axis in "xyz":
+                # Give the ring finger the direction of the extended middle one.
+                points[13 + offset][axis] = points[13][axis] + 0.8 * (
+                    points[9 + offset][axis] - points[9][axis])
+        self.assertEqual(evaluate_feedback(hand, "U")["feedback"]["lines"],
+                         ["Fold your ring finger into your palm."])
+
+    def test_other_handshapes_compared_to_u(self):
+        expected = {
+            "R": ["Uncross your index and middle fingers and hold them side by side."],
+            "B": ["Fold your ring finger into your palm.", "Fold your pinky into your palm."],
+        }
+        for letter, lines in expected.items():
+            with self.subTest(letter=letter):
+                feedback = evaluate_feedback(load_ground_truth(letter), "U")["feedback"]
+                self.assertEqual(feedback["status"], "needs_correction")
+                self.assertCountEqual(feedback["lines"], lines)
+
+    def test_reversed_and_unreadable_u_do_not_earn_a_match(self):
+        hand = load_ground_truth("U")
+        for point in hand["normalized_landmarks"]:
+            point["x"] = 1 - point["x"]
+        self.assertEqual(evaluate_feedback(hand, "U")["feedback"]["lines"],
+                         ["Turn your hand so your palm faces the camera."])
+
+        hand = load_ground_truth("U")
+        del hand["world_landmarks"]
+        points = hand["normalized_landmarks"]
+        points[7].update({axis: points[6][axis] for axis in "xyz"})
+        self.assertEqual(evaluate_feedback(hand, "U")["feedback"]["status"], "retry")
+
+    def test_clock_direction_matches_photo_and_mirrored_preview_for_either_hand(self):
+        for opposite_hand in (False, True):
+            hand = load_ground_truth("U")
+            del hand["world_landmarks"]
+            if opposite_hand:
+                hand["handedness"]["category"] = "Left"
+                for point in hand["normalized_landmarks"]:
+                    point["x"] = 1 - point["x"]
+            # Rotate clockwise in the capture's frame, AFTER choosing the hand.
+            _rotate_about_joint(hand, range(21), 50)
+            for mirrored, action in ((False, "counterclockwise"), (True, "clockwise")):
+                with self.subTest(opposite_hand=opposite_hand, mirrored=mirrored):
+                    feedback = evaluate_feedback(hand, "U", mirrored_view=mirrored)["feedback"]
+                    self.assertEqual(feedback["lines"], [f"Turn your hand a little {action}."])
+
+    def test_small_variations_across_an_angle_boundary(self):
+        for letter in ("P", "Y"):
+            gt = load_ground_truth(letter)
+            result = evaluate_feedback(make_sample(gt, letter), letter, gt)
+            with self.subTest(letter=letter):
+                self.assertEqual(result["feedback"]["status"], "correct")
+                for joint in result["errors"]["joint_angle"].values():
+                    self.assertLessEqual(abs(joint["roll"]["user_minus_ref"]), 180)
+
+    def test_localizes_shortened_finger_and_avoids_incidental_spacing_cues(self):
+        reference = load_ground_truth("H")
+        hand = make_severe_sample(reference, "H", left=False, bent_finger="index")
+        feedback = evaluate_feedback(hand, "H", reference)["feedback"]
+        self.assertEqual(feedback["lines"], ["Extend your index finger farther."])
+
+    def test_b_sample_names_the_bend_direction_once_per_finger(self):
+        hand = json.loads((BACKEND_DIR / "sample_payload.json").read_text())
+        feedback = evaluate_feedback(hand, "B")["feedback"]
+        self.assertEqual(feedback["status"], "needs_correction")
+        self.assertTrue(all(line.startswith("Straighten your ") for line in feedback["lines"]))
+        fingers = [cue["measurement"].split(".")[1].split("_")[0] for cue in feedback["corrections"]]
+        self.assertEqual(len(fingers), len(set(fingers)))
+
+    def test_gap_between_a_folded_and_straight_finger_is_not_a_spread_cue(self):
+        errors = evaluate_feedback(load_ground_truth("H"), "H")["errors"]
+        errors["fingertip_dist_err"]["MIDDLE_RING"]["user_minus_ref"] = 0.8
+        errors["finger_spread_angle_err"]["MIDDLE_RING"]["user_minus_ref"] = 65.0
+        self.assertEqual(build_feedback(errors)["status"], "correct")
+
+    def test_conflicting_depth_estimates_do_not_prescribe_a_bend(self):
+        errors = evaluate_feedback(load_ground_truth("B"), "B")["errors"]
+        bend = errors["joint_angle"]["INDEX_PIP"]["flexion"]
+        bend.update(user_minus_ref=65, image_user_minus_ref=-45)
+        self.assertEqual(build_feedback(errors)["corrections"], [])
+
+    def test_threshold_sweep_counts_retries_separately(self):
+        retry = _errors(meas_reliable={"joint_angle_ok": False, "bone_angle_ok": False})
+        corrected = evaluate_feedback(load_ground_truth("R"), "U")["errors"]
+        samples = [
+            {"errors": retry, "candidate_correct": True},
+            {"errors": corrected, "candidate_correct": False},
+            {"errors": None, "candidate_correct": False},
+        ]
+        row, = _threshold_metrics(samples, (1.0,))
+        self.assertEqual((row["feedback_eligible_hands"], row["triggered"], row["retry"]), (2, 1, 1))
+        self.assertEqual(row["trigger_rate"], 0.5)
+
+    def test_all_supported_static_reference_poses_pass(self):
+        for letter in "ABCDEFGHIKLMNOPQRSTUVWXY":
+            with self.subTest(letter=letter):
+                self.assertEqual(evaluate_feedback(load_ground_truth(letter), letter)["feedback"]["status"],
+                                 "correct")
+
+    def test_thumb_placement_names_a_target_knuckle(self):
+        feedback = build_feedback(_errors(thumb_joint_dist_err={
+            "THUMB_TIP_INDEX_MCP": {"user_minus_ref": 0.6},
+        }))
+        self.assertEqual(feedback["lines"], ["Move your thumb tip closer to the base of your index finger."])
+
     def test_tagged_edge_sample_runs_through_driver(self):
-        sample_path = BACKEND_DIR / "edge_samples" / "C_bent_ring.json"
-        with sample_path.open(encoding="utf-8") as file:
-            payload = json.load(file)
+        payload = make_sample(load_ground_truth("C"), "C", bent_finger="ring")
         result = evaluate_feedback(
             payload,
             "C",
@@ -338,9 +543,7 @@ class FeedbackTests(unittest.TestCase):
         self.assertTrue(result["normalized"]["normalization"]["handedness"]["mirrored"] is False)
 
     def test_left_preclassified_sample_is_mirrored_to_right_reference(self):
-        sample_path = BACKEND_DIR / "edge_samples" / "C_left.json"
-        with sample_path.open(encoding="utf-8") as file:
-            payload = json.load(file)
+        payload = make_sample(load_ground_truth("C"), "C", left=True)
         result = evaluate_feedback(
             payload,
             "C",
@@ -352,8 +555,10 @@ class FeedbackTests(unittest.TestCase):
         self.assertTrue(handedness["mirrored"])
 
     def test_preclassified_sample_creates_visual_report(self):
-        sample_path = BACKEND_DIR / "edge_samples" / "C_bent_ring.json"
         with TemporaryDirectory() as temporary_directory:
+            sample_path = Path(temporary_directory) / "C_bent_ring.json"
+            sample = make_sample(load_ground_truth("C"), "C", bent_finger="ring")
+            sample_path.write_text(json.dumps(sample), encoding="utf-8")
             reports = generate_feedback_reports(
                 sample_dirs=(sample_path.parent,),
                 output_dir=temporary_directory,

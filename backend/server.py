@@ -184,7 +184,7 @@ def capture_errors(name):
     return jsonify(result)
 
 
-def measure_errors(capture, hand, letter):
+def measure_errors(capture, hand, letter, *, mirrored_view=False):
     """feedback.py (normalize.py, then signage_err.py, then text corrections):
     how the hand differs from the letter's ground truth. Returns
     { normalized, errors, feedback }. Raises NormalizationError if the letter
@@ -196,8 +196,7 @@ def measure_errors(capture, hand, letter):
         ground_truth,
         sample_image_size=(capture["width"], capture["height"]),
         reference_image_size=GROUND_TRUTH_IMAGE_SIZE,
-        user_world=hand["world_landmarks"],
-        ref_world=ground_truth["world_landmarks"],
+        mirrored_view=mirrored_view,
     )
 
 
@@ -218,7 +217,7 @@ def live():
     letter, errors, feedback = annotation["predicted_letter"], None, None
     if annotation["status"] == "ok":
         try:
-            evaluated = measure_errors(annotation, annotation["hands"][0], letter)
+            evaluated = measure_errors(annotation, annotation["hands"][0], letter, mirrored_view=True)
             errors, feedback = evaluated["errors"], evaluated["feedback"]
         except NormalizationError:
             pass  # e.g. no ground truth for this letter yet; still show the letter
