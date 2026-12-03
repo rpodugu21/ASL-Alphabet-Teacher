@@ -165,9 +165,21 @@ two independent estimates of the same tilt:
 If they agree, confidence is near 1. If they differ by 90° or more, it's 0.
 The palm `roll` confidence is how well the palm points line up after the fit.
 
-## Not decided yet
+## Learner-facing feedback
 
-- **Thresholds:** which errors are big enough to mention, and the 30° placeholder
-  limits, will be calibrated on labeled examples.
-- **2D or 3D:** whether to trust the z-based (pitch) values will be decided by validation.
-- **No pass/fail:** this step only measures; the feedback step decides and words the advice.
+The feedback builder suppresses small differences before suggesting a
+correction. Its current starting thresholds are:
+
+| Measurement | Minimum difference |
+|---|---:|
+| Palm roll | 35° |
+| Palm pitch or yaw | 40° |
+| Finger-joint bend | 40° |
+| Fingertip or thumb spacing | 0.35 palm lengths |
+| Finger spread | 30° |
+| Overall landmark position | 0.18 palm lengths |
+
+These are initial values, not validated accuracy guarantees; tune them using
+labeled webcam examples. Corrections use qualitative amounts ("a little",
+"noticeably", or "a lot") instead of exposing angle measurements to learners.
+Depth-based finger feedback still requires adequate measurement confidence.

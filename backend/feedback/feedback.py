@@ -13,14 +13,14 @@ from typing import Any, Mapping
 from .normalize import load_ground_truth, normalize_payload
 from .signage_err import compute_errors
 
-# Initial conservative values.  These should be recalibrated from correct and
-# incorrect labeled samples without changing the output contract.
-PALM_ROLL_THRESHOLD_DEG = 8.0
-PALM_TILT_THRESHOLD_DEG = 12.0
-JOINT_THRESHOLD_DEG = 10.0
-DISTANCE_THRESHOLD = 0.08
-SPREAD_THRESHOLD_DEG = 8.0
-MEAN_POSITION_THRESHOLD = 0.04
+# Suppress small pose-estimation differences. These are starting thresholds;
+# tune them against labeled webcam samples before making accuracy claims.
+PALM_ROLL_THRESHOLD_DEG = 35.0
+PALM_TILT_THRESHOLD_DEG = 40.0
+JOINT_THRESHOLD_DEG = 40.0
+DISTANCE_THRESHOLD = 0.35
+SPREAD_THRESHOLD_DEG = 30.0
+MEAN_POSITION_THRESHOLD = 0.18
 
 
 def evaluate_feedback(
@@ -110,13 +110,13 @@ def _correction(
     }
 
 
-def _direction(
-    value: float,
-    positive: str,
-    negative: str,
-    amount: float,
-) -> str:
-    return f"{positive if value > 0 else negative} ({abs(value):.1f}{amount})"
+def _effort(magnitude: float, threshold: float) -> str:
+    ratio = abs(magnitude) / threshold
+    if ratio < 1.5:
+        return "a little"
+    if ratio < 2.5:
+        return "noticeably"
+    return "a lot"
 
 
 def _finger_name(name: str) -> str:
@@ -133,16 +133,8 @@ def _pair_name(name: str) -> str:
     return " and ".join(_finger_name(part) for part in name.split("_"))
 
 
-def _joint_name(name: str) -> str:
-    finger, joint = name.split("_", 1)
-    joint_label = {
-        "MCP": "base",
-        "PIP": "middle",
-        "DIP": "tip",
-        "CMC": "base",
-        "IP": "middle",
-    }.get(joint, joint.lower())
-    return f"{_finger_name(finger)} {joint_label} joint"
+def _joint_finger(name: str) -> str:
+    return _finger_name(name.split("_", 1)[0])
 
 
 def build_feedback(
@@ -183,9 +175,8 @@ def build_feedback(
     if abs(roll) >= PALM_ROLL_THRESHOLD_DEG:
         corrections.append(_correction(
             "palm_roll",
-            "Turn your hand "
-            + ("counterclockwise" if roll > 0 else "clockwise")
-            + f" about {abs(roll):.1f} degrees.",
+            f"Turn your hand {_effort(roll, PALM_ROLL_THRESHOLD_DEG)} "
+            f"{'counterclockwise' if roll > 0 else 'clockwise'}.",
             roll, PALM_ROLL_THRESHOLD_DEG, "palm_rot.roll",
             priority=1,
         ))
@@ -203,8 +194,8 @@ def build_feedback(
         if abs(value) >= PALM_TILT_THRESHOLD_DEG and confidence >= 0.5:
             corrections.append(_correction(
                 f"palm_{name}",
-                f"Tilt your palm {positive if value > 0 else negative} "
-                f"about {abs(value):.1f} degrees.",
+                f"Tilt your palm {_effort(value, PALM_TILT_THRESHOLD_DEG)} "
+                f"{positive if value > 0 else negative}.",
                 value, PALM_TILT_THRESHOLD_DEG, f"palm_rot.{name}",
                 priority=1,
             ))
@@ -218,8 +209,8 @@ def build_feedback(
             if not isinstance(measurement, Mapping):
                 raise ValueError(f"Invalid joint measurement: {joint}.")
             for axis, positive, negative in (
-                ("roll", "slightly to the side", "slightly back"),
-                ("pitch", "toward the camera", "away from the camera"),
+                ("roll", "sideways", "sideways"),
+                ("pitch", "away from the camera", "toward the camera"),
             ):
                 part = measurement.get(axis)
                 if not isinstance(part, Mapping):
@@ -233,9 +224,14 @@ def build_feedback(
                 ):
                     corrections.append(_correction(
                         "joint_bend",
-                        f"Move your {_joint_name(joint)} "
-                        f"{positive if value > 0 else negative} "
-                        f"to match the example.",
+                        (
+                            f"Adjust the sideways bend in your {_joint_finger(joint)} "
+                            f"{_effort(value, JOINT_THRESHOLD_DEG)} to match the example."
+                            if axis == "roll"
+                            else f"Move your {_joint_finger(joint)} "
+                            f"{_effort(value, JOINT_THRESHOLD_DEG)} "
+                            f"{positive if value > 0 else negative}."
+                        ),
                         value, JOINT_THRESHOLD_DEG,
                         f"joint_angle.{joint}.{axis}", priority=2,
                     ))
@@ -252,12 +248,11 @@ def build_feedback(
                     f"{group}.{name}.user_minus_ref",
                 )
                 if abs(value) >= DISTANCE_THRESHOLD:
-                    action = "bring them closer together" if value > 0 else "move them farther apart"
+                    action = "closer together" if value > 0 else "farther apart"
                     corrections.append(_correction(
                         "finger_spacing",
-                        f"Your {_pair_name(name)} are too "
-                        f"{'far apart' if value > 0 else 'close together'}. "
-                        f"Please {action}.",
+                        f"Move your {_pair_name(name)} "
+                        f"{_effort(value, DISTANCE_THRESHOLD)} {action}.",
                         value, DISTANCE_THRESHOLD, f"{group}.{name}", priority=3,
                     ))
 
@@ -273,7 +268,8 @@ def build_feedback(
                 corrections.append(_correction(
                     "finger_spread",
                     f"Move your {_pair_name(name)} "
-                    + ("slightly closer together." if value > 0 else "slightly farther apart."),
+                    f"{_effort(value, SPREAD_THRESHOLD_DEG)} "
+                    + ("closer together." if value > 0 else "farther apart."),
                     value, SPREAD_THRESHOLD_DEG,
                     f"finger_spread_angle_err.{name}", priority=3,
                 ))
@@ -285,7 +281,8 @@ def build_feedback(
     if mean_position >= MEAN_POSITION_THRESHOLD:
         corrections.append(_correction(
             "overall_hand_shape",
-            "Match the overall hand shape to the example.",
+            f"Adjust your hand shape {_effort(mean_position, MEAN_POSITION_THRESHOLD)} "
+            "to better match the example.",
             mean_position, MEAN_POSITION_THRESHOLD,
             "landmark_pos_err.MEAN", priority=4,
         ))
@@ -296,5 +293,5 @@ def build_feedback(
         "status": "needs_correction" if selected else "correct",
         "corrections": selected,
         "lines": [item["message"] for item in selected]
-        or ["Good match. Hold this hand position."],
+        or ["Perfect! Hold this hand position."],
     }

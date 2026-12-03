@@ -6,6 +6,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from feedback.feedback import build_feedback, evaluate_feedback
+from feedback.normalize import load_ground_truth
+from make_edge_samples import make_sample
 
 BACKEND_DIR = Path(__file__).resolve().parent
 CONNECTIONS = (
@@ -137,7 +139,9 @@ def write_feedback_report(sample, result, destination):
         if not line:
             y += 12
             continue
-        css_class = "feedback" if line.startswith(("Adjust", "Good match")) else "info"
+        css_class = "feedback" if line.startswith(
+            ("Adjust", "Perfect!", "Move", "Tilt", "Turn")
+        ) else "info"
         if line.startswith(("Palm ", "Mean ")):
             css_class = "error"
         elements.append(
@@ -194,7 +198,102 @@ class FeedbackTests(unittest.TestCase):
         feedback = build_feedback(_errors(
             fingertip_dist_err={"THUMB_INDEX": {"user_minus_ref": 0.2}},
         ))
-        self.assertIn("bring them closer together", feedback["lines"][0])
+        self.assertIn("closer together", feedback["lines"][0])
+
+    def test_moderate_pose_differences_still_earn_perfect(self):
+        feedback = build_feedback(_errors(
+            palm_rot={
+                "roll": {"user_minus_ref": 10.0},
+                "pitch": {"user_minus_ref": 12.0, "confidence": 1.0},
+                "yaw": {"user_minus_ref": -12.0, "confidence": 1.0},
+            },
+            joint_angle={
+                "INDEX_PIP": {
+                    "roll": {"user_minus_ref": 12.0},
+                    "pitch": {"user_minus_ref": 12.0, "confidence": 1.0},
+                },
+            },
+            fingertip_dist_err={"THUMB_INDEX": {"user_minus_ref": 0.10}},
+            finger_spread_angle_err={"INDEX_MIDDLE": {"user_minus_ref": 10.0}},
+            landmark_pos_err={"MEAN": {"dist_from_ref": 0.05}},
+        ))
+        self.assertEqual(feedback["status"], "correct")
+        self.assertEqual(feedback["lines"], ["Perfect! Hold this hand position."])
+
+    def test_moderate_pose_differences_still_earn_perfect(self):
+        feedback = build_feedback(_errors(
+            palm_rot={
+                "roll": {"user_minus_ref": 25.0},
+                "pitch": {"user_minus_ref": 30.0, "confidence": 1.0},
+                "yaw": {"user_minus_ref": -30.0, "confidence": 1.0},
+            },
+            joint_angle={
+                "INDEX_PIP": {
+                    "roll": {"user_minus_ref": 30.0},
+                    "pitch": {"user_minus_ref": 30.0, "confidence": 1.0},
+                },
+            },
+            fingertip_dist_err={"THUMB_INDEX": {"user_minus_ref": 0.25}},
+            finger_spread_angle_err={"INDEX_MIDDLE": {"user_minus_ref": 25.0}},
+            landmark_pos_err={"MEAN": {"dist_from_ref": 0.12}},
+        ))
+        self.assertEqual(feedback["status"], "correct")
+        self.assertEqual(feedback["lines"], ["Perfect! Hold this hand position."])
+
+    def test_feedback_triggers_only_at_larger_thresholds(self):
+        feedback = build_feedback(_errors(
+            palm_rot={
+                "roll": {"user_minus_ref": 35.0},
+                "pitch": {"user_minus_ref": 40.0, "confidence": 1.0},
+                "yaw": {"user_minus_ref": -40.0, "confidence": 1.0},
+            },
+            joint_angle={
+                "INDEX_PIP": {
+                    "roll": {"user_minus_ref": 40.0},
+                    "pitch": {"user_minus_ref": 40.0, "confidence": 1.0},
+                },
+            },
+            fingertip_dist_err={"THUMB_INDEX": {"user_minus_ref": 0.35}},
+            finger_spread_angle_err={"INDEX_MIDDLE": {"user_minus_ref": 30.0}},
+            landmark_pos_err={"MEAN": {"dist_from_ref": 0.18}},
+        ))
+        self.assertEqual(feedback["status"], "needs_correction")
+        self.assertTrue(feedback["corrections"])
+
+    def test_joint_feedback_uses_plain_language_and_corrective_direction(self):
+        feedback = build_feedback(_errors(
+            joint_angle={
+                "INDEX_PIP": {
+                    "roll": {"user_minus_ref": 0.0},
+                    "pitch": {"user_minus_ref": 60.0, "confidence": 1.0},
+                },
+            },
+        ))
+        self.assertEqual(
+            feedback["lines"][0],
+            "Move your index finger noticeably away from the camera.",
+        )
+        self.assertNotIn("degrees", feedback["lines"][0])
+
+    def test_larger_errors_use_stronger_plain_language(self):
+        feedback = build_feedback(_errors(
+            joint_angle={
+                "INDEX_PIP": {
+                    "roll": {"user_minus_ref": 0.0},
+                    "pitch": {"user_minus_ref": -120.0, "confidence": 1.0},
+                },
+            },
+        ))
+        self.assertEqual(
+            feedback["lines"][0],
+            "Move your index finger a lot toward the camera.",
+        )
+
+    def test_palm_roll_uses_plain_language(self):
+        feedback = build_feedback(_errors(
+            palm_rot={"roll": {"user_minus_ref": 45.0}},
+        ))
+        self.assertEqual(feedback["lines"][0], "Turn your hand a little counterclockwise.")
 
     def test_unreliable_finger_measurements_are_ignored(self):
         feedback = build_feedback(_errors(
@@ -213,8 +312,17 @@ class FeedbackTests(unittest.TestCase):
         self.assertEqual(feedback, {
             "status": "correct",
             "corrections": [],
-            "lines": ["Good match. Hold this hand position."],
+            "lines": ["Perfect! Hold this hand position."],
         })
+
+    def test_near_reference_samples_preserve_left_and_right_reference_hands(self):
+        reference = load_ground_truth("E")
+        for sample in (
+            make_sample(reference, "E"),
+            make_sample(reference, "E", left=True),
+        ):
+            result = evaluate_feedback(sample, "E", reference)
+            self.assertEqual(result["feedback"]["status"], "correct")
 
     def test_tagged_edge_sample_runs_through_driver(self):
         sample_path = BACKEND_DIR / "edge_samples" / "C_bent_ring.json"

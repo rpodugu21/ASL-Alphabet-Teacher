@@ -145,6 +145,10 @@ This writes:
 - `edge_samples/`: pose, scale, handedness, and bent-finger variations
 - `severe_samples/`: larger pose and finger deviations
 
+Generated samples use the selected hand side relative to each reference's
+recorded handedness. The E reference is left-handed, so right-hand E samples
+are mirrored while left-hand E samples retain the reference orientation.
+
 The generated samples are pre-classified. Their `classification` field selects
 the reference letter, and `source_ground_truth` contains the reference
 landmarks used by the test driver.
@@ -160,6 +164,46 @@ python3 backend/test_normalize.py \
 ```
 
 The SVG shows the original input, normalized input, and ground-truth hand.
+
+## Evaluate real images
+
+Both evaluators use the local test set at
+`~/computer-vision/datasets/test-sets` by default. They read only `color_*`
+images in letter-named folders; depth images are ignored. The default sample
+contains 100 images balanced across the available classes. Use `--samples 0`
+to process every color image, or `--dataset /path/to/test-sets` to select a
+different local dataset.
+
+Evaluate classifier accuracy and confidence coverage:
+
+```bash
+python3 backend/evaluate_classification.py
+python3 backend/evaluate_classification.py --samples 1000 --seed 42
+```
+
+The classification score counts every image, including images where no
+candidate was found. The report also shows accepted accuracy and coverage at
+the server's `0.70` confidence threshold. Results are saved under
+`backend/output/classification-real/`.
+
+Evaluate feedback behavior on those real images:
+
+```bash
+python3 backend/evaluate_feedback.py
+python3 backend/evaluate_feedback.py --samples 1000 --seed 42
+```
+
+This runs the feedback pipeline using each image folder's letter as its
+reference, then plots correction trigger rates at different threshold
+multipliers. Images without usable hand landmarks are reported as unavailable
+and excluded from feedback trigger-rate denominators. Results are saved under
+`backend/output/feedback-real/`.
+
+The letter folders do not label whether a correction is actually warranted.
+Therefore the feedback report measures trigger rates and detection coverage;
+it cannot compute feedback accuracy or identify an optimal threshold. The
+previous generated near-reference/severe cases are synthetic and are not used
+by either real-image evaluator.
 
 The Makefile can regenerate and compare all sample sets:
 

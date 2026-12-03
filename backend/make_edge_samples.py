@@ -38,6 +38,14 @@ def make_sample(
     left: bool = False,
     bent_finger: str | None = None,
 ) -> dict:
+    handedness = payload.get("handedness")
+    reference_handedness = (
+        handedness.get("category") if isinstance(handedness, dict) else None
+    )
+    if reference_handedness not in {"Left", "Right"}:
+        raise ValueError(f"Ground truth for {letter} must specify Left or Right handedness.")
+    sample_handedness = "Left" if left else "Right"
+
     edge_case = []
     if scale != 1.0:
         edge_case.append("large_hand" if scale > 1 else "small_hand")
@@ -50,9 +58,9 @@ def make_sample(
         "classification": letter,
         "edge_case": "_".join(edge_case) or "natural_pose_variation",
         "handedness": {
-            "category": "Left" if left else "Right",
+            "category": sample_handedness,
             "confidence": 1.0,
-            "index": 0 if left else 1,
+            "index": 0 if sample_handedness == "Left" else 1,
         },
     }
     source = [dict(point) for point in payload["normalized_landmarks"]]
@@ -80,7 +88,7 @@ def make_sample(
                 x += (center[0] - x) * 0.18 * bend
                 y += (center[1] - y) * 0.10 * bend
                 x += 0.012 * bend
-        if left:
+        if sample_handedness != reference_handedness:
             x = 2 * center[0] - x
         points.append({**point, "x": x, "y": y, "z": z})
     result["normalized_landmarks"] = points
