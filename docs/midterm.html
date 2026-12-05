@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mid-term Report – Sign Language Teacher</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header>
+  <h1>Mid-term Report</h1>
+  <p>Sign Language Teacher · David Sklar, Ziqi Yang, Raghav Podugu</p>
+  <p>Submitted October 29, 2026</p>
+</header>
+
+<nav><a href="index.html">← Back to project page</a></nav>
+
+<main>
+
+<h2>Intro / Problem</h2>
+<p>
+  American Sign Language (ASL) is the primary language of many deaf and hard-of-hearing people in the
+  United States. About 6.2% of American adults report serious difficulty hearing [9], and an estimated
+  2.8% use sign language [10]. Most hearing people do not know ASL, which creates communication barriers
+  in education, customer service and healthcare.
+</p>
+<p>
+  Existing systems range from simple static-sign recognizers to research systems that translate continuous
+  signing in real time [11]. Most of them stop at recognition and do not explain how to correct a sign.
+  Our project is a learning tool for the ASL alphabet. It detects the user's hand, predicts the letter,
+  compares the hand pose with verified reference examples, and returns a similarity score and a specific
+  suggestion. We focus on the 24 static letters, since J and Z require motion.
+</p>
+
+<h2>UI / User Experience</h2>
+<p>
+  The application runs entirely on the user's computer. A browser interface (HTML, CSS, JavaScript)
+  communicates with a local Python server (Flask) that accepts connections only from the same machine. No
+  internet connection is required after setup, and captured images are stored locally.
+</p>
+<p>
+  The UI follows the layout of a standard camera app. A mirrored live webcam view fills most of the
+  screen, and a shutter button on the right captures the current frame, which is saved unmirrored. A
+  thumbnail in the bottom-right corner shows the most recent capture. A feedback panel in the top-left
+  corner contains a "Match" progress bar with suggestion text below it. At the time of this report it
+  shows placeholder text; it will display the similarity score and suggestions once those stages are
+  integrated.
+</p>
+<figure>
+  <img src="images/ui_camera.jpg" alt="Basic user interface">
+  <figcaption>Basic user interface.</figcaption>
+</figure>
+<p>
+  Selecting the thumbnail opens an expanded view that steps through the captures. For each image, the
+  viewer loads the original photo and its saved MediaPipe output, then draws the 21 landmarks and their
+  connections over the photo. The overlay is drawn at display time, so stored images remain unmodified.
+</p>
+<figure>
+  <img src="images/ui_viewer.jpg" alt="Thumbnail expanded view">
+  <figcaption>Thumbnail expanded view.</figcaption>
+</figure>
+<p>
+  The interface supports two modes. In manual mode, which is implemented, the user captures a photo and
+  receives results for that photo. In live mode, to be implemented after manual mode, the app takes photos
+  automatically and updates the feedback in real time. The progress bar, feedback text and photo viewer
+  are separate code modules, so the backend can update them without changes to the camera interface.
+</p>
+
+<h2>Pipeline Diagram</h2>
+<figure>
+  <img src="images/pipeline.png" alt="Pipeline diagram">
+  <figcaption>YOLO hand detection and padded cropping are inserted between the live camera input and MediaPipe Hand Landmarker.</figcaption>
+</figure>
+
+<h2>Training Data</h2>
+<p>
+  Our project uses the ASL Alphabet dataset from Kaggle [1]. The dataset contains 87,000 labeled training
+  images across 29 classes: the 26 letters of the ASL alphabet and three additional categories, "space,"
+  "delete," and "nothing." The labels provide ground truth for evaluating letter predictions and
+  selecting reference examples. Because Kaggle allows anyone to publish datasets, we manually inspected a
+  subset of images to check that the hand signs corresponded to their labels.
+</p>
+<p>
+  The letters J and Z require movement, which a single image cannot capture, so we restrict our
+  static-letter evaluation to the remaining 24 letters.
+</p>
+
+<h2>Model and Feature Extraction</h2>
+<p>
+  We plan to use YOLOv8n [6] as the primary hand detector, starting with Bingsu/ADetailer's hand-specific
+  hand_yolov8n.pt checkpoint [7]. YOLO will locate the hand in each webcam frame, and a crop with a
+  margin around the fingers will be passed to MediaPipe Hand Landmarker [2] to extract 21 landmarks.
+  Detection, landmark extraction, and letter classification remain separate stages. The current
+  prototype extracts landmarks using MediaPipe; YOLO integration and evaluation are planned next.
+</p>
+<figure>
+  <img src="images/hand_landmarks.png" alt="MediaPipe hand landmarks" style="max-width:600px">
+  <figcaption>The 21 MediaPipe hand landmarks.</figcaption>
+</figure>
+<p>
+  Each of the 21 landmarks has three coordinates, giving a 63-value feature vector per hand. MediaPipe
+  provides normalized image landmarks and estimated world landmarks. With a YOLO crop, coordinates refer
+  to the crop, so we will keep its position, size and resizing to map landmarks back onto the webcam
+  image. Geometric comparison will use wrist-centered, palm-scaled features, while the pretrained
+  classifier will keep its required preprocessing.
+</p>
+
+<h2>Classification Algorithm</h2>
+<p>
+  After hand detection and landmark extraction, an ASL classifier will predict the letter automatically
+  so that users do not need to select one. The feedback module then retrieves reference poses for the
+  predicted letter. We will return an uncertain result when a prediction cannot be accepted reliably.
+</p>
+<p>
+  We plan to evaluate the pretrained AmimulBmeIU/asl-alphabet-classifier [8], a Keras classifier that
+  accepts 21 MediaPipe XYZ landmarks and whose 24 labels match our static-letter scope. We will compare it
+  with two reference-based baselines: Euclidean-distance k-nearest neighbors on wrist-centered,
+  palm-scaled landmark positions, and nearest-neighbor matching using cosine similarity of finger
+  bone-direction vectors.
+</p>
+
+<h3>Why we are not training a model from scratch</h3>
+<p>
+  We reuse a hand-trained YOLO detector, MediaPipe Hand Landmarker and a pretrained ASL classifier, so we
+  can focus on pose comparison and useful feedback. The nearest-neighbor baselines need labeled reference
+  examples but no new neural network. Reusing weights still requires checking preprocessing, selecting
+  reference poses, tuning thresholds on validation data, and testing on separate examples. A predicted
+  letter or classification score alone does not identify which finger needs adjustment.
+</p>
+
+<h2>Feedback Algorithm</h2>
+<p>
+  For each accepted prediction, we compare the user's hand with verified reference poses for that letter,
+  after centering on the wrist, scaling by palm size and handling left and right hands consistently. We
+  will compare three methods: Euclidean distance between corresponding landmarks (baseline); cosine
+  similarity between finger bone-direction vectors; and a weighted combination of joint-angle differences
+  and normalized finger-distance ratios. Palm orientation is checked separately so that alignment does not
+  remove an error we intend to detect.
+</p>
+<p>
+  The feature errors are combined into a reference-similarity score, and the largest stable differences
+  are mapped to suggestions such as "Straighten your index finger." Measurements are smoothed over several
+  frames, and corrective feedback is withheld when no hand is detected or the prediction is unstable.
+</p>
+
+<h2>Research and Work Evidence</h2>
+<p>
+  Google's Hand Landmarker web demo provides an implementation reference [3]. The MediaPipe Hands paper
+  [4] describes the palm-detection and landmark-estimation pipeline. Google's ML Kit pose-classification
+  guide [5] discusses landmark-distance and joint-angle heuristics, which inform our comparison method.
+</p>
+
+<h2>Difficulties</h2>
+<ul>
+  <li><strong>Classification:</strong> matching a pretrained classifier to our landmark format is difficult, because a preprocessing mismatch can lower accuracy without any obvious error.</li>
+  <li><strong>Dataset vs. webcam input:</strong> Kaggle images differ from live webcam frames in lighting, background and hand size, so a classifier that performs well on the dataset could perform worse in the app.</li>
+  <li><strong>Pose comparison for feedback:</strong> the dataset only labels which letter is shown, not what is wrong with an incorrect sign, so examples of specific errors must be collected and labeled manually. Hands also vary in size and proportion, so a difference from one reference is not always an error.</li>
+  <li><strong>Normalization:</strong> centering and scaling remove differences in position and size, but if applied too broadly they can hide real errors such as incorrect palm orientation.</li>
+  <li><strong>Generating suggestions:</strong> turning numerical differences into correct instructions depends on thresholds. Poorly tuned thresholds give false feedback or miss real errors.</li>
+  <li><strong>Handedness and mirroring:</strong> the live preview was mirrored while saved images were not, which reversed MediaPipe's left/right labels.</li>
+  <li><strong>Live performance:</strong> sending frames to the backend adds delay, so live analysis must be fast enough to keep up with the user.</li>
+</ul>
+
+<h2>Evaluation Plan</h2>
+<p>
+  We will compare the pretrained classifier and the two reference-based baselines on the same held-out
+  images and on webcam captures under different lighting and camera angles, reporting overall and
+  per-letter accuracy, commonly confused letters, uncertain predictions, and latency. We will also compare
+  MediaPipe alone with YOLO cropping followed by MediaPipe.
+</p>
+<p>
+  We will evaluate the three feedback methods on correct gestures and gestures with manually checked
+  errors, measuring suggestion correctness, false alerts on correct gestures, response time and
+  prediction stability. Reference and threshold-tuning data will be kept separate from evaluation data.
+</p>
+
+<h2>Work Completed</h2>
+<ul>
+  <li>Identified and tested MediaPipe's Hand Landmarker for hand detection and landmark extraction, and found that its handedness labels are reversed for unmirrored images.</li>
+  <li>Selected the ASL Alphabet dataset and extracted landmark features from the training images.</li>
+  <li>Built a local web application (HTML, CSS, JavaScript and a Flask server) that runs fully offline.</li>
+  <li>Ran MediaPipe locally on captured webcam images, saving each image with its 21 landmarks as JSON, and drew the landmarks over each captured photo.</li>
+  <li>Researched classification and pose-comparison methods and planned the corrective-feedback algorithm.</li>
+  <li>Designed the full pipeline connecting camera input, hand detection, letter classification, reference-pose comparison, and user feedback.</li>
+</ul>
+
+<h2>Updated Timeline</h2>
+<table>
+  <tr><th>Date</th><th>Goal</th></tr>
+  <tr><td>November 1</td><td>Integrate the YOLO hand detector and evaluate candidate letter classifiers.</td></tr>
+  <tr><td>November 8</td><td>Implement the feedback algorithm to identify gesture errors and generate suggestions.</td></tr>
+  <tr><td>November 15</td><td>Evaluate the full pipeline: classification accuracy, feedback quality, responsiveness.</td></tr>
+  <tr><td>November 22</td><td>Integrate the pipeline with the user interface.</td></tr>
+  <tr><td>December 1</td><td>Finalize the project webpage and prepare the final presentation.</td></tr>
+</table>
+
+<h2>References</h2>
+<ol>
+  <li>A. Nagaraj, "ASL Alphabet," Kaggle, 2018, doi: 10.34740/KAGGLE/DSV/29550.</li>
+  <li>Google, "Hand landmarks detection guide for Web," Google AI Edge, 2026.</li>
+  <li>Google AI Edge, "MediaPipe Tasks Demo: Hand Landmarker."</li>
+  <li>F. Zhang et al., "MediaPipe Hands: On-device Real-time Hand Tracking," arXiv:2006.10214, 2020.</li>
+  <li>Google, "Pose classification options," ML Kit, 2024.</li>
+  <li>G. Jocher, A. Chaurasia, and J. Qiu, "Ultralytics YOLOv8," software, version 8.0.0, 2023.</li>
+  <li>Bingsu, "YOLOv8 Detection Model," Hugging Face, checkpoint hand_yolov8n.pt, doi: 10.57967/hf/3633.</li>
+  <li>AmimulBmeIU, "ASL Alphabet Classifier," Hugging Face model repository.</li>
+  <li>CDC, "PLACES: Measure Definitions – Disability."</li>
+  <li>PubMed 36423340.</li>
+  <li>Google Research, "Developing Real-Time, Automatic Sign Language Detection for Video Conferencing."</li>
+</ol>
+
+</main>
+
+<footer>CS 566, Fall 2026 · University of Wisconsin–Madison</footer>
+
+</body>
+</html>
