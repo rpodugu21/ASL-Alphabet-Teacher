@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign Language Teacher – CS 566 Project</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header>
+  <h1>Sign Language Teacher</h1>
+  <p>Real-time feedback for learning the ASL alphabet</p>
+  <p>David Sklar, Ziqi Yang, Raghav Podugu</p>
+  <p>CS 566: Introduction to Computer Vision, Fall 2026, UW–Madison</p>
+</header>
+
+<nav>
+  <a href="#links">Links</a>
+  <a href="#motivation">Motivation</a>
+  <a href="#approach">Approach</a>
+  <a href="#implementation">Implementation</a>
+  <a href="#results">Results</a>
+  <a href="#discussion">Discussion</a>
+  <a href="#references">References</a>
+</nav>
+
+<main>
+
+<!-- ============================================================ -->
+<h2 id="links">Links</h2>
+<ul>
+  <li><a href="https://github.com/rpodugu21/ASL-Alphabet-Teacher">Source code (GitHub)</a></li>
+  <li><a href="https://github.com/rpodugu21/ASL-Alphabet-Teacher/archive/refs/heads/main.zip">Download source and executable code (.zip)</a>. See <a href="#run">How to run</a>.</li>
+  <li><a href="proposal.html">Project proposal</a> (Sep 29)</li>
+  <li><a href="midterm.html">Mid-term report</a> (Oct 29)</li>
+  <!-- TODO: replace # with the slides link (Google Slides / PDF in docs/) -->
+  <li><a href="#">Final presentation slides</a> <em>(TBD)</em></li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="motivation">Motivation</h2>
+<p>
+  American Sign Language (ASL) is the primary language of many deaf and hard-of-hearing people in the
+  United States. About 6.2% of American adults report serious difficulty hearing [9], and an estimated
+  2.8% use sign language [10]. Most hearing people do not know ASL, which creates communication barriers
+  in education, customer service and healthcare.
+</p>
+<p>
+  Learning ASL on your own is hard: a learner may know what a sign should look like but has no easy way
+  to check whether their hand shape, orientation and finger positions are actually correct. Existing
+  systems range from simple static-sign recognizers to research systems that translate continuous
+  signing in real time [11], but most stop at <em>recognition</em> and do not explain how to
+  <em>correct</em> a sign.
+</p>
+<p>
+  <strong>Our project is a learning tool for the ASL alphabet.</strong> It detects the user's hand from a
+  webcam, predicts the letter, compares the hand pose with verified reference examples, and returns a
+  similarity score and a specific suggestion such as <em>"Move your thumb and middle finger farther
+  apart."</em> We focus on the 24 static letters, since J and Z require motion.
+</p>
+
+<!-- ============================================================ -->
+<h2 id="approach">Approach</h2>
+<figure>
+  <img src="images/pipeline.png" alt="Pipeline diagram">
+  <figcaption>Figure 1. Full pipeline, from camera input to similarity score and suggestion.</figcaption>
+</figure>
+<ol>
+  <li><strong>Capture.</strong> The user signs a letter in front of the webcam and the frame is captured.</li>
+  <li><strong>Hand detection.</strong> A hand-specific YOLOv8n detector [6, 7] finds the hand and a padded crop is passed on.</li>
+  <li><strong>Landmark extraction.</strong> MediaPipe Hand Landmarker [2, 4] returns 21 3D landmarks (wrist, finger joints and fingertips).</li>
+  <li><strong>Letter classification.</strong> The landmarks are classified into one of the 24 static letters; unstable or low-confidence predictions are reported as uncertain and get no corrective feedback.</li>
+  <li><strong>Normalization.</strong> The user's hand is moved, scaled and (if needed) mirrored onto the reference pose for the predicted letter. Rotation is <em>not</em> removed here, so palm-orientation errors stay visible.</li>
+  <li><strong>Pose comparison.</strong> We measure differences in palm rotation, joint bends, bone directions, fingertip gaps, thumb placement and finger spread.</li>
+  <li><strong>Feedback.</strong> The largest meaningful differences above calibrated thresholds are turned into short, specific suggestions and shown in the UI.</li>
+</ol>
+<p>
+  We do not train a new network. We reuse a pretrained hand detector, MediaPipe and a pretrained letter
+  classifier [8], so that our effort goes into pose comparison and useful feedback, which a
+  classification score alone cannot provide.
+</p>
+
+<!-- ============================================================ -->
+<h2 id="implementation">Implementation</h2>
+
+<h3>System overview</h3>
+<p>
+  The application runs entirely on the user's computer. A browser interface (HTML, CSS, JavaScript)
+  talks to a local Python Flask server that runs MediaPipe and the feedback code. No internet connection
+  is needed after setup, and captured images are stored locally.
+</p>
+
+<h3>User interface</h3>
+<p>
+  The screen follows a standard camera-app layout: a mirrored live webcam view, a shutter button, and a
+  thumbnail of the last capture. Pressing the shutter button takes a picture and stores it. Clicking the
+  thumbnail opens a viewer that steps through all stored captures; for each one it draws the 21
+  landmarks over the photo and shows the predicted letter and the feedback for that image.
+</p>
+<div class="row">
+  <figure><img src="images/ui_camera.jpg" alt="Camera view"><figcaption>Camera view</figcaption></figure>
+  <figure><img src="images/ui_viewer.jpg" alt="Capture viewer with landmarks"><figcaption>Capture viewer with landmarks</figcaption></figure>
+</div>
+<!-- TODO: replace with final UI screenshots (live mode, etc.) -->
+
+<h3>Data and hand landmarks</h3>
+<p>
+  Reference poses come from the Kaggle ASL Alphabet dataset [1] (87,000 images, 29 classes). We
+  manually checked a subset of labels and ran MediaPipe on the images to obtain ground-truth landmarks
+  for each letter. Each hand is represented by 21 landmarks with x, y and z coordinates.
+</p>
+<figure>
+  <img src="images/hand_landmarks.png" alt="MediaPipe 21 hand landmarks" style="max-width:600px">
+  <figcaption>Figure 2. The 21 MediaPipe hand landmarks [2].</figcaption>
+</figure>
+
+<h3>Letter classification</h3>
+<!-- TODO (Ziqi): describe the final classifier used, its preprocessing, and the YOLO crop integration. -->
+<div class="todo">TBD: final classifier and YOLO integration details.</div>
+
+<h3>Pose comparison and feedback</h3>
+<p>
+  After normalization, the comparison step measures how the user's hand differs from the reference.
+  Distances are expressed as ratios of palm length, so hand size and distance from the camera do not
+  matter.
+</p>
+<table>
+  <tr><th>Measurement</th><th>What it captures</th><th>Method</th></tr>
+  <tr><td>Palm rotation</td><td>Roll, pitch and yaw of the whole palm</td><td>2D Kabsch/Procrustes fit (roll); tilt angles from depth, checked against 2D shape (pitch, yaw)</td></tr>
+  <tr><td>Joint angles</td><td>Bend at each of the 15 finger joints</td><td>Angle between neighbouring bone vectors</td></tr>
+  <tr><td>Bone directions</td><td>How far each of the 20 bones must rotate</td><td>Cosine similarity between bone vectors</td></tr>
+  <tr><td>Fingertip gaps</td><td>Contact and spacing between fingertips</td><td>Euclidean distance ratio</td></tr>
+  <tr><td>Thumb placement</td><td>Where the thumb rests (separates A, S, T, M, N)</td><td>Euclidean distance ratio</td></tr>
+  <tr><td>Finger spread</td><td>Fanning between neighbouring fingers (U vs V vs R)</td><td>Signed angle between base bones</td></tr>
+  <tr><td>Landmark position</td><td>Any remaining error (baseline)</td><td>Euclidean distance after alignment</td></tr>
+</table>
+<p>
+  Reliability checks flag a flipped palm or a strongly tipped/twisted palm; in that case the user is
+  asked to fix the palm first. Errors above the calibrated thresholds are converted into short sentences.
+</p>
+<!-- TODO: describe final feedback wording / thresholds / live mode once finalized. -->
+
+<h3 id="run">How to run</h3>
+<pre>git clone https://github.com/rpodugu21/ASL-Alphabet-Teacher.git
+cd ASL-Alphabet-Teacher
+python -m venv .venv
+.venv\Scripts\pip install -r backend\requirements.txt     (Windows)
+.venv\Scripts\python backend\server.py</pre>
+<!-- TODO: confirm final run steps and the local URL to open in the browser. -->
+<div class="todo">TBD: confirm final run steps and the URL to open.</div>
+
+<!-- ============================================================ -->
+<h2 id="results">Results</h2>
+
+<h3>Feedback examples</h3>
+<p>For each letter, the left image shows an incorrect attempt with its feedback, and the right image shows the corrected sign.</p>
+<div class="row">
+  <figure><img src="images/feedback_C_wrong.jpg" alt="Letter C, incorrect"><figcaption>C: "Move your thumb and middle finger farther apart."</figcaption></figure>
+  <figure><img src="images/feedback_C_correct.jpg" alt="Letter C, correct"><figcaption>C: good match</figcaption></figure>
+</div>
+<div class="row">
+  <figure><img src="images/feedback_U_wrong.jpg" alt="Letter U, incorrect"><figcaption>U: ring and pinky not folded, fingers apart</figcaption></figure>
+  <figure><img src="images/feedback_U_correct.jpg" alt="Letter U, correct"><figcaption>U: good match</figcaption></figure>
+</div>
+
+<h3>Feedback threshold calibration</h3>
+<figure>
+  <img src="images/threshold_calibration.png" alt="Threshold calibration graph">
+  <figcaption>
+    Figure 3. Accuracy, severe-case recall and near-case false-feedback rate as the feedback thresholds
+    are scaled. 100 balanced generated cases (near-reference and deliberately severe); synthetic, not
+    human-labeled.
+  </figcaption>
+</figure>
+
+<h3>Classification accuracy</h3>
+<!-- TODO: evaluation set: https://www.kaggle.com/datasets/mrgeislinger/asl-rgb-depth-fingerspelling-spelling-it-out
+     Add overall / per-letter accuracy, confusion (e.g. M vs N), lighting conditions, latency. -->
+<div class="todo">TBD: overall and per-letter accuracy, commonly confused letters, results under different lighting, and latency.</div>
+
+<!-- ============================================================ -->
+<h2 id="discussion">Discussion</h2>
+<h3>Problems encountered</h3>
+<ul>
+  <li><strong>Matching the classifier to our landmarks.</strong> A preprocessing mismatch can quietly lower accuracy without any obvious error.</li>
+  <li><strong>Dataset vs. webcam.</strong> Kaggle images differ from live frames in lighting, background and hand size, so dataset accuracy does not directly carry over.</li>
+  <li><strong>No error labels.</strong> The dataset only says which letter is shown, not what is wrong with an incorrect sign, so examples of specific errors had to be made and checked by hand.</li>
+  <li><strong>Normalization can hide errors.</strong> Removing position and size differences is useful, but removing rotation would hide real palm-orientation mistakes, so rotation is measured separately.</li>
+  <li><strong>Thresholds.</strong> Low thresholds give false feedback on correct signs; high thresholds miss real errors (Figure 3).</li>
+  <li><strong>Mirroring.</strong> The live preview is mirrored but saved images are not, which flips MediaPipe's left/right labels. Everything must use one consistent orientation.</li>
+  <li><strong>Similar letters.</strong> M and N differ mainly in thumb placement and are easily confused.</li>
+</ul>
+
+<h3>Limitations and future work</h3>
+<ul>
+  <li>J and Z need motion and are not supported; this would require analysing sequences of frames.</li>
+  <li>Thresholds could be set per letter, or at several strictness levels for beginners and advanced learners.</li>
+</ul>
+<!-- TODO: add conclusion / key findings once results are final. -->
+
+<!-- ============================================================ -->
+<h2 id="references">References</h2>
+<ol>
+  <li>A. Nagaraj, "ASL Alphabet," Kaggle, 2018, doi: 10.34740/KAGGLE/DSV/29550.</li>
+  <li>Google, "<a href="https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker">Hand landmarks detection guide</a>," Google AI Edge, 2026.</li>
+  <li>Google AI Edge, "MediaPipe Tasks Demo: Hand Landmarker."</li>
+  <li>F. Zhang et al., "<a href="https://arxiv.org/abs/2006.10214">MediaPipe Hands: On-device Real-time Hand Tracking</a>," arXiv:2006.10214, 2020.</li>
+  <li>Google, "Pose classification options," ML Kit, 2024.</li>
+  <li>G. Jocher, A. Chaurasia, and J. Qiu, "Ultralytics YOLOv8," software, version 8.0.0, 2023.</li>
+  <li>Bingsu, "YOLOv8 Detection Model," Hugging Face, checkpoint hand_yolov8n.pt, doi: 10.57967/hf/3633.</li>
+  <li>AmimulBmeIU, "ASL Alphabet Classifier," Hugging Face model repository.</li>
+  <li>CDC, "<a href="https://www.cdc.gov/places/measure-definitions/disability.html">PLACES: Measure Definitions – Disability</a>."</li>
+  <li>PubMed 36423340, <a href="https://pubmed.ncbi.nlm.nih.gov/36423340/">https://pubmed.ncbi.nlm.nih.gov/36423340/</a>.</li>
+  <li>Google Research, "<a href="https://research.google/blog/developing-real-time-automatic-sign-language-detection-for-video-conferencing/">Developing Real-Time, Automatic Sign Language Detection for Video Conferencing</a>."</li>
+</ol>
+
+</main>
+
+<footer>CS 566, Fall 2026 · University of Wisconsin–Madison</footer>
+
+</body>
+</html>

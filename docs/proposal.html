@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Proposal – Sign Language Teacher</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header>
+  <h1>Project Proposal</h1>
+  <p>Sign Language Teacher · David Sklar, Ziqi Yang, Raghav Podugu</p>
+  <p>Submitted September 29, 2026</p>
+</header>
+
+<nav><a href="index.html">← Back to project page</a></nav>
+
+<main>
+
+<h2>Problem</h2>
+<p>
+  American Sign Language (ASL) is an essential form of communication for most deaf and hard-of-hearing
+  people in the United States. About 6.2% [1] of American adults report serious difficulty hearing, while
+  an estimated 2.8% [2] of American adults use sign language. Despite this, most hearing people do not
+  know ASL, which can create communication barriers in everyday situations from education, customer
+  service, to healthcare.
+</p>
+<p>
+  Learning ASL also presents challenges. It is not as widely available in schools and universities as many
+  spoken languages, and practicing independently can be difficult. A learner may know what a sign is
+  supposed to look like, but have no easy way to determine whether their hand shape, orientation,
+  position, and motion are actually correct.
+</p>
+
+<h2>Why it matters</h2>
+<p>
+  Modern computer vision techniques can help make learning ASL more accessible without requiring formal
+  classroom training. Our computer vision system could detect a user's hand, recognize the ASL letter
+  being performed, and provide intelligent feedback on how the user can improve with visual or audio
+  cues. We are especially interested in this problem because it combines several challenging computer
+  vision tasks, including object detection, object tracking, and image recognition, while working toward
+  a socially useful application.
+</p>
+
+<h2>State of the art</h2>
+<p>
+  There are existing computer vision systems that can detect hands and decipher ASL fingerspelling. There
+  is a spectrum of solutions in terms of complexity, from walkthroughs on YouTube for recognizing static
+  signs to Google Research [3] on translation of real-time, fast-paced signing. We aim our scope to be in
+  between these implementations, going beyond simply recognizing signs to providing live feedback.
+</p>
+
+<h2>Our approach</h2>
+<p>
+  There doesn't exist a solution which directly solves our vision, as most implementations are limited to
+  sign recognition from tracking hands. We plan to extend these methods by building a learning-focused
+  system, rather than reproduce one paper or walkthrough exactly. Our work will focus on how a system can
+  provide useful feedback for learning ASL, and we need to modify and add to existing solutions to provide
+  precise, reliable, specific real-time advice for learning the ASL alphabet.
+</p>
+<p>
+  We may begin with a model such as YOLO to locate the hand in video frames, then test methods for
+  recognizing a fingerspelled letter and comparing the learner's hand pose with reference examples. These
+  reference annotations may need additional metadata such as the correct hand orientation and finger
+  positioning. Following the recognition, the system would provide a similarity score and a specific
+  suggestion for improvement. We have not finalized the model sequence yet; we will choose and evaluate
+  each component as we develop the prototype.
+</p>
+
+<h2>Evaluation</h2>
+<p>
+  We will evaluate our system based on how accurately it recognizes ASL letters and gives useful feedback.
+  We will measure recognition accuracy and how quickly the system responds in real time. This could be
+  through comparing our system's ASL letter recognition accuracy against a basic sign-recognition model
+  without feedback, then measuring whether our added feedback correctly identifies specific hand-shape,
+  finger-position, and orientation errors.
+</p>
+
+<h2>Timeline</h2>
+<table>
+  <tr><th>When</th><th>Goal</th></tr>
+  <tr><td>Early October</td><td>Research existing implementations, prepare datasets, acquire reference images, and implement hand detection from webcam video.</td></tr>
+  <tr><td>Mid-October</td><td>Implement ASL sign recognition and extraction of hand features for pose comparison. Test different detection models and select the best-performing one.</td></tr>
+  <tr><td>By October 29</td><td>Complete an initial prototype that recognizes selected letters and produces similarity scores; report preliminary results in the mid-term report.</td></tr>
+  <tr><td>Early November</td><td>Add specific feedback for finger positions and palm orientation.</td></tr>
+  <tr><td>Mid-November</td><td>Test with different users, improve reliability, and analyze recognition and feedback errors.</td></tr>
+  <tr><td>Late November</td><td>Complete the interface, final experiments, and presentation materials.</td></tr>
+  <tr><td>By December 10</td><td>Deliver the working prototype, documented code, results, and final project webpage.</td></tr>
+</table>
+
+<h2>References</h2>
+<ol>
+  <li><a href="https://www.cdc.gov/places/measure-definitions/disability.html">CDC, PLACES: Measure Definitions – Disability</a></li>
+  <li><a href="https://pubmed.ncbi.nlm.nih.gov/36423340/">PubMed 36423340</a></li>
+  <li><a href="https://research.google/blog/developing-real-time-automatic-sign-language-detection-for-video-conferencing/">Google Research, Developing Real-Time, Automatic Sign Language Detection for Video Conferencing</a></li>
+</ol>
+
+</main>
+
+<footer>CS 566, Fall 2026 · University of Wisconsin–Madison</footer>
+
+</body>
+</html>
