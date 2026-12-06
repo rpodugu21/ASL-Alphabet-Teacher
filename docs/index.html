@@ -70,7 +70,7 @@
   <li><strong>Letter detection.</strong> A YOLO model trained on ASL letters [6, 7] finds the hand and guesses the letter.</li>
   <li><strong>Landmark extraction.</strong> MediaPipe Hand Landmarker [2, 4] returns 21 3D landmarks (wrist, finger joints and fingertips) from a crop around the hand.</li>
   <li><strong>Letter classification.</strong> YOLO runs again on a tight crop around the landmarks, where the fingers are easier to read. Letters below 70% confidence are reported as uncertain and get no corrective feedback.</li>
-  <li><strong>Normalization.</strong> The user's hand is moved, scaled and (if needed) mirrored onto the reference pose for the predicted letter. Rotation is <em>not</em> removed here, so palm-orientation errors stay visible.</li>
+  <li><strong>Normalization.</strong> The user's hand is moved, scaled and (if needed) mirrored onto the reference pose for the predicted letter: the palm center is moved to the same point, the hand is scaled by its wrist-to-middle-finger length, left hands are mirrored, and the 16:9 webcam pixel units are corrected so x and y are measured equally. Rotation is <em>not</em> removed here, so palm-orientation errors stay visible and become feedback (for example, "Turn your hand clockwise about 20°").</li>
   <li><strong>Pose comparison.</strong> We measure differences in palm rotation, joint bends, bone directions, fingertip gaps, thumb placement and finger spread.</li>
   <li><strong>Feedback.</strong> Differences above set limits are turned into short, specific suggestions, palm first, at most three at a time.</li>
 </ol>
@@ -188,12 +188,14 @@ py -3.12 -m venv .venv
   <li><strong>Normalization can hide errors.</strong> Removing position and size differences is useful, but removing rotation would hide real palm-orientation mistakes, so rotation is measured separately.</li>
   <li><strong>Thresholds.</strong> Low thresholds give false feedback on correct signs; high thresholds miss real errors (Figure 3).</li>
   <li><strong>Mirroring.</strong> The live preview is mirrored but saved images are not, which flips MediaPipe's left/right labels. Everything must use one consistent orientation.</li>
-  <li><strong>Similar letters.</strong> M and N differ mainly in thumb placement and are easily confused.</li>
+  <li><strong>Turned reference hands.</strong> Some reference hands were themselves turned (V by about 130°), which gave wrong rotation advice, so those references need to be replaced.</li>
+  <li><strong>Similar letters.</strong> M and N are both a fist with the thumb tucked under the fingers: three fingers for M, two for N. The thumb is hidden, so MediaPipe has to guess where it is, and the two letters get mixed up.</li>
 </ul>
 
 <h3>Limitations and future work</h3>
 <ul>
-  <li>J and Z need motion and are not supported; this would require analysing sequences of frames.</li>
+  <li>J and Z need motion (the hand draws the letter in the air) and are not supported; the app checks one frame at a time, so this would require analysing sequences of frames.</li>
+  <li>Reference hands that are turned, such as V, should be replaced with upright examples.</li>
   <li>Thresholds could be set per letter, or at several strictness levels for beginners and advanced learners.</li>
 </ul>
 <h3>Conclusion</h3>
