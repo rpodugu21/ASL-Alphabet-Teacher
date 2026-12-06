@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign Language Teacher – CS 566 Project</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header>
+  <h1>Sign Language Teacher</h1>
+  <p>Real-time feedback for learning the ASL alphabet</p>
+  <p>David Sklar, Ziqi Yang, Raghav Podugu</p>
+  <p>CS 566: Introduction to Computer Vision, Fall 2026, UW–Madison</p>
+</header>
+
+<nav>
+  <a href="#links">Links</a>
+  <a href="#motivation">Motivation</a>
+  <a href="#approach">Approach</a>
+  <a href="#implementation">Implementation</a>
+  <a href="#results">Results</a>
+  <a href="#discussion">Discussion</a>
+  <a href="#references">References</a>
+</nav>
+
+<main>
+
+<!-- ============================================================ -->
+<h2 id="links">Links</h2>
+<ul>
+  <li><a href="https://github.com/rpodugu21/ASL-Alphabet-Teacher">Source code (GitHub)</a></li>
+  <li><a href="https://github.com/rpodugu21/ASL-Alphabet-Teacher/archive/refs/heads/main.zip">Download source and executable code (.zip)</a>, including both model files. See <a href="#run">How to run</a>.</li>
+  <li><a href="proposal.html">Project proposal</a> (Sep 29)</li>
+  <li><a href="midterm.html">Mid-term report</a> (Oct 29)</li>
+  <!-- TODO: replace # with the slides link (Google Slides / PDF in docs/) -->
+  <li><a href="#">Final presentation slides</a> <em>(TBD)</em></li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="motivation">Motivation</h2>
+<p>
+  American Sign Language (ASL) is the primary language of many deaf and hard-of-hearing people in the
+  United States. About 6.2% of American adults report serious difficulty hearing [8], and an estimated
+  2.8% use sign language [9]. Most hearing people do not know ASL, which creates communication barriers
+  in education, customer service and healthcare.
+</p>
+<p>
+  Learning ASL on your own is hard: a learner may know what a sign should look like but has no easy way
+  to check whether their hand shape, orientation and finger positions are actually correct. Existing
+  systems range from simple static-sign recognizers to research systems that translate continuous
+  signing in real time [10], but most stop at <em>recognition</em> and do not explain how to
+  <em>correct</em> a sign.
+</p>
+<p>
+  <strong>Our project is a learning tool for the ASL alphabet.</strong> It watches the user's hand through
+  a webcam, recognizes the letter, compares the hand with a reference pose for that letter, and tells the
+  user what to change, for example <em>"Move your thumb and middle finger farther apart."</em> It covers
+  the 24 static letters; J and Z require motion and are not included.
+</p>
+
+<!-- ============================================================ -->
+<h2 id="approach">Approach</h2>
+<figure>
+  <img src="images/pipeline.png" alt="Pipeline diagram: YOLO letter detection, MediaPipe landmarks, YOLO on a hand crop, confidence check, then normalization, error measurement and rule-based feedback">
+  <figcaption>Figure 1. The pipeline, run on every live frame and every saved photo.</figcaption>
+</figure>
+<p>The pipeline has two halves: find the hand and the letter, then compare the hand with the reference and give feedback.</p>
+<ol>
+  <li><strong>Frame.</strong> In live mode the app sends webcam frames to the local server continuously; no photo needs to be taken to get feedback. The shutter button additionally saves a photo for later review.</li>
+  <li><strong>Letter detection.</strong> A YOLO model trained to detect ASL letters [4, 5] runs on the whole frame. It returns a box around the hand and a first guess of the letter.</li>
+  <li><strong>Landmarks.</strong> MediaPipe Hand Landmarker [2, 3] finds 21 3D landmarks (wrist, finger joints and fingertips) in a padded crop around that box. If the crop fails, it retries on the whole frame.</li>
+  <li><strong>Second letter pass.</strong> In a webcam frame the hand is small, so YOLO barely sees the fingers and often guesses Q or J with high confidence. YOLO therefore runs again on a tight square crop around the landmarks, where the fingers fill the image, and this result is used whenever it finds a letter.</li>
+  <li><strong>Confidence check.</strong> The letter is accepted only if its confidence is at least 70%. Otherwise the app shows its best guess (e.g. "Best guess: M (55%, not sure enough)") and gives no corrections, so the user is never corrected toward the wrong letter.</li>
+  <li><strong>Normalization.</strong> The user's landmarks are moved, scaled and, if needed, mirrored onto the reference pose for the accepted letter. Rotation is <em>not</em> removed, so a turned palm still shows up as an error.</li>
+  <li><strong>Error measurement.</strong> We measure palm rotation, joint bends, bone directions, fingertip gaps, thumb placement and finger spread, each as the user's value minus the reference value.</li>
+  <li><strong>Feedback.</strong> Fixed rules turn errors above set limits into short instructions, checking the palm before the fingers, and show at most three.</li>
+</ol>
+<p>
+  We do not train a network ourselves. We reuse a pretrained ASL letter detector and MediaPipe, and put
+  our own work into the comparison and feedback, which a letter label or a confidence score alone
+  cannot provide. Feedback is fully deterministic; no language model is involved.
+</p>
+
+<!-- ============================================================ -->
+<h2 id="implementation">Implementation</h2>
+
+<h3>System overview</h3>
+<p>
+  The application runs entirely on the user's computer. A Python Flask server loads YOLO and MediaPipe
+  once at startup, runs classification and feedback, and also serves the browser interface (HTML, CSS,
+  JavaScript) at <code>http://localhost:5000</code>. The server only listens on the local machine, no
+  internet connection is needed after setup, and saved photos stay in <code>backend/data/raw/</code>.
+</p>
+
+<h3>User interface</h3>
+<p>
+  The screen follows a standard camera-app layout: a mirrored live webcam view, a <strong>Live</strong>
+  toggle, a shutter button and a thumbnail of the last saved photo.
+</p>
+<ul>
+  <li><strong>Live mode</strong> is on by default. The app sends one frame at a time (as JPEG, to keep
+    uploads small) and sends the next as soon as the result comes back, so a slow computer only lowers
+    the frame rate instead of building a backlog. The 21 landmarks are drawn over the video, green when
+    a letter is accepted and yellow when not.</li>
+  <li>To avoid flicker, a letter is shown only when at least 2 of the last 3 frames agree, and
+    corrections are shown only for frames that match that letter.</li>
+  <li>The <strong>shutter</strong> (or the Space key) saves a photo with its analysis. The viewer then
+    opens on that photo, showing the landmarks, the letter with its confidence and the corrections.</li>
+  <li>Clicking the <strong>thumbnail</strong> opens the viewer at the first saved photo; the arrows or
+    arrow keys step through the rest. Live mode pauses while the viewer is open.</li>
+  <li>If no letter can be given, the app says why: no hand found, two hands found, fingers could not be
+    read (move closer), or the letter was uncertain.</li>
+</ul>
+<div class="row">
+  <figure><img src="images/ui_camera.jpg" alt="Camera view"><figcaption>Camera view</figcaption></figure>
+  <figure><img src="images/ui_viewer.jpg" alt="Photo viewer with landmarks"><figcaption>Photo viewer with landmarks</figcaption></figure>
+</div>
+<!-- TODO: replace these two screenshots with the current UI (Live button, live landmark overlay, viewer with corrections). -->
+<div class="todo">TBD: replace the two screenshots above (earlier version) with the current UI showing live mode.</div>
+
+<h3>Data and hand landmarks</h3>
+<p>
+  Reference poses come from the Kaggle ASL Alphabet dataset [1] (87,000 images, 29 classes). We manually
+  checked a subset of labels, ran MediaPipe on the images, and stored one reference set of landmarks per
+  letter. Each hand is represented by 21 landmarks with x, y and z coordinates; z (depth) is estimated
+  from a single image and is less reliable than x and y.
+</p>
+<figure>
+  <img src="images/hand_landmarks.png" alt="MediaPipe 21 hand landmarks" style="max-width:600px">
+  <figcaption>Figure 2. The 21 MediaPipe hand landmarks [2].</figcaption>
+</figure>
+
+<h3>Letter classification</h3>
+<p>
+  Letters are recognized by a single YOLO object-detection model trained on ASL letters [4, 5]
+  (<code>asl_yolo.pt</code>). It covers all 24 static letters (A–Y without J). We use it in two passes,
+  as described in the <a href="#approach">Approach</a>: once on the whole frame to locate the hand, and once
+  on a square crop around MediaPipe's landmarks, where the fingers are large enough to read. Frames
+  without exactly one detected hand are not classified.
+</p>
+<p>
+  The acceptance threshold of 70% was chosen from 25 labeled webcam photos: correct hand-crop letters
+  scored about 0.68–0.91, while most wrong guesses scored below 0.70. Below the threshold the app still
+  displays the best guess, but marks it as uncertain and gives no corrections.
+</p>
+
+<h3>Error detection</h3>
+<figure>
+  <img src="images/error_measurements.png" alt="Hand diagram showing where each error is measured" style="max-width:640px">
+  <figcaption>Figure 3. Where each error is measured, drawn on our reference landmarks for the letter B.</figcaption>
+</figure>
+<p>
+  <strong>Normalization.</strong> Before comparing, the user's hand is put in the reference's frame: the
+  palm center (wrist plus the four finger knuckles) is moved onto the reference's palm center, the hand is
+  scaled so its wrist-to-middle-knuckle length matches, and it is mirrored if the two are different hands.
+  Image coordinates are also corrected for the different aspect ratios of the webcam and dataset images.
+  Rotation is not removed. The wrist-to-middle-knuckle length (one <em>palm length</em>) is the unit for
+  all distances, so hand size and distance from the camera do not matter.
+</p>
+<p>
+  <strong>Measurements.</strong> Each measurement is computed on both hands and then subtracted
+  (user minus reference), so the sign of an error gives the direction of the correction. Distances are
+  in palm lengths and angles in degrees. Using landmark distances and joint angles follows common
+  pose-classification practice [7].
+</p>
+<table>
+  <tr><th>Measurement</th><th>What it captures</th><th>How it is computed</th></tr>
+  <tr><td>Palm roll</td><td>The hand turning flat in the image, like a clock hand</td><td>Least-squares rotation fit (Kabsch/Procrustes) of the 5 palm points; the hand is then un-rolled before the finger measurements</td></tr>
+  <tr><td>Palm tilt and twist</td><td>The palm leaning toward or away from the camera, or turning like a doorknob</td><td>Depth estimate compared with perspective foreshortening (a tipped palm looks shorter or narrower on screen)</td></tr>
+  <tr><td>Joint bend</td><td>How bent each of the 15 finger joints is</td><td>Angle between the bones on either side of the joint</td></tr>
+  <tr><td>Bone direction</td><td>Which way each of the 20 bones points</td><td>Angle between user and reference bone vectors (cosine similarity)</td></tr>
+  <tr><td>Finger reach</td><td>How far each fingertip extends from its base</td><td>Distance ratio</td></tr>
+  <tr><td>Fingertip gap</td><td>Contact and spacing between fingertips (e.g. O, F, U)</td><td>Distance ratio</td></tr>
+  <tr><td>Thumb placement</td><td>Where the thumb rests; separates A, S, T, M and N</td><td>Distance from thumb tip to the index and middle knuckles</td></tr>
+  <tr><td>Finger spread</td><td>Fanning between neighbouring fingers (V apart, U together, R crossed)</td><td>Signed angle between the fingers' base bones</td></tr>
+</table>
+<p>
+  Depth-based values (tilt and twist) carry a confidence from 0 to 1 that compares the two independent
+  estimates: MediaPipe's depth and the on-screen foreshortening.
+</p>
+
+<h3>Feedback rules</h3>
+<p>
+  An error becomes a correction only if it passes a fixed limit. These are starting values set by hand;
+  they have not yet been calibrated on labeled webcam data.
+</p>
+<table>
+  <tr><th>Measurement</th><th>Flagged when off by more than</th></tr>
+  <tr><td>Palm roll</td><td>35°</td></tr>
+  <tr><td>Palm tilt / twist</td><td>40°</td></tr>
+  <tr><td>Joint bend</td><td>40°</td></tr>
+  <tr><td>Fingertip gap, thumb placement</td><td>0.35 palm lengths</td></tr>
+  <tr><td>Finger reach</td><td>0.25 palm lengths</td></tr>
+  <tr><td>Finger spread</td><td>30°</td></tr>
+</table>
+<ul>
+  <li><strong>Priority.</strong> Corrections are chosen in a fixed order: palm facing the wrong way, then palm rotation, then finger bend and reach, then spacing, thumb and spread. At most three are shown, with one instruction per finger.</li>
+  <li><strong>Palm first.</strong> If the back of the hand faces the camera (detected from the order of the knuckles around the wrist), the only instruction is to turn the hand over, because finger measurements are unreliable in that case.</li>
+  <li><strong>Letter-specific rules.</strong> U has its own checks: index and middle fingers raised and together, the other fingers folded under the thumb.</li>
+  <li><strong>Outcomes.</strong> Each result is <em>correct</em> ("Good match. Hold this hand position."), <em>needs correction</em> (up to three instructions), or <em>retry</em> ("Keep your whole hand and wrist in the frame and hold still for a moment.") when there is too little evidence either way.</li>
+</ul>
+
+<h3 id="run">How to run</h3>
+<p>
+  Requirements: Python 3.12, a webcam, and the two model files <code>backend/models/asl_yolo.pt</code> and
+  <code>backend/models/hand_landmarker.task</code> (both are in the repository). On Windows (PowerShell),
+  from the project folder:
+</p>
+<pre>py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+.\.venv\Scripts\python.exe backend\server.py</pre>
+<p>On Linux or macOS:</p>
+<pre>python3.12 -m venv .venv
+.venv/bin/python -m pip install --upgrade pip
+.venv/bin/python -m pip install -r backend/requirements.txt
+.venv/bin/python backend/server.py</pre>
+<p>
+  When the server is ready, open <code>http://localhost:5000</code> and allow camera access. The first
+  start can take a moment while the models load. On macOS, port 5000 is used by AirPlay; run with
+  <code>PORT=5001</code> and open <code>http://localhost:5001</code> instead. The backend tests run without
+  a camera or model files: <code>python -m unittest discover -s backend -p "test*.py"</code>.
+</p>
+
+<!-- ============================================================ -->
+<h2 id="results">Results</h2>
+
+<h3>Feedback examples</h3>
+<p>
+  For each letter, the left image shows an incorrect attempt with its feedback and the right image shows
+  the corrected sign. These were captured with an earlier build; the current app words some messages
+  differently (for a correct U it now says "Good U. Your index and middle fingers are up and together.").
+</p>
+<div class="row">
+  <figure><img src="images/feedback_C_wrong.jpg" alt="Letter C, incorrect"><figcaption>C: "Move your thumb and middle finger farther apart."</figcaption></figure>
+  <figure><img src="images/feedback_C_correct.jpg" alt="Letter C, correct"><figcaption>C: good match</figcaption></figure>
+</div>
+<div class="row">
+  <figure><img src="images/feedback_U_wrong.jpg" alt="Letter U, incorrect"><figcaption>U: ring and pinky not folded, fingers apart</figcaption></figure>
+  <figure><img src="images/feedback_U_correct.jpg" alt="Letter U, correct"><figcaption>U: good match</figcaption></figure>
+</div>
+
+<h3>Feedback threshold calibration (synthetic test)</h3>
+<figure>
+  <img src="images/threshold_calibration.png" alt="Threshold calibration graph">
+  <figcaption>
+    Figure 4. Accuracy, severe-case recall and near-case false-feedback rate as all feedback limits are
+    scaled together. 100 balanced generated cases (near-reference and deliberately severe); synthetic,
+    not human-labeled.
+  </figcaption>
+</figure>
+<p>
+  This early test used landmark sets generated from the references: small variations that should pass
+  and large deviations that should be flagged. Stricter limits (left) catch nearly every severe error but
+  also flag many near-correct hands; looser limits (right) stop false alarms but miss real mistakes.
+  Because the cases are synthetic, this shows the trade-off rather than real-world accuracy.
+</p>
+<p>
+  To test on real images, <code>backend/evaluate_feedback.py</code> runs the full pipeline on the RGB
+  images of a separate ASL fingerspelling test set [6] and reports how often each kind of correction
+  triggers at different limit scales. Since that dataset only labels the letter, not whether the sign
+  is correct, it measures trigger rates rather than feedback accuracy.
+</p>
+<!-- TODO: add the real-image trigger-rate chart from backend/output/feedback-real/ -->
+<div class="todo">TBD: add the real-image feedback trigger-rate chart (<code>backend/output/feedback-real/</code>).</div>
+
+<h3>Classification accuracy</h3>
+<p>
+  <code>backend/evaluate_classification.py</code> runs the classifier on RGB images from the ASL
+  fingerspelling test set [6] (100 images balanced across letters by default) and reports overall accuracy,
+  plus accuracy and coverage (the share of images that get an accepted letter) at several confidence
+  thresholds, including the app's 70%.
+</p>
+<!-- TODO: fill from backend/output/classification-real/ -->
+<div class="todo">TBD: overall accuracy, accuracy and coverage at 70%, and commonly confused letters (<code>backend/output/classification-real/</code>).</div>
+
+<!-- ============================================================ -->
+<h2 id="discussion">Discussion</h2>
+
+<h3>Changes since the mid-term</h3>
+<ul>
+  <li><strong>Classifier.</strong> We planned a hand-only YOLO detector followed by a landmark-based Keras classifier and two nearest-neighbour baselines. We replaced all of these with one YOLO model that detects and labels ASL letters directly, plus a second pass on a tight hand crop.</li>
+  <li><strong>Live mode.</strong> Feedback was originally given only for saved photos. The app now analyzes the webcam continuously and steadies the letter over the last three frames.</li>
+  <li><strong>Feedback.</strong> Instead of choosing between three comparison methods, the final version combines several measurements with fixed rules and a priority order, and adds letter-specific checks for U.</li>
+</ul>
+
+<h3>Problems encountered</h3>
+<ul>
+  <li><strong>Small hands in a full frame.</strong> YOLO shrinks the whole webcam frame to 416 pixels, so the fingers become tiny and the model guessed letters like Q or J with high confidence. Running it again on a tight crop around the MediaPipe landmarks fixed this.</li>
+  <li><strong>Choosing the confidence threshold.</strong> Too low and wrong letters get corrected toward the wrong reference; too high and correct letters are rejected. 70% was chosen from 25 labeled webcam photos and should be re-checked with more data.</li>
+  <li><strong>Dataset vs. webcam.</strong> Kaggle images differ from live frames in lighting, background and hand size, so dataset accuracy does not directly carry over.</li>
+  <li><strong>No error labels.</strong> The datasets only say which letter is shown, not what is wrong with an incorrect sign, so feedback accuracy cannot be measured from them directly. Examples of specific errors had to be generated or checked by hand.</li>
+  <li><strong>Normalization can hide errors.</strong> Removing position and size differences is useful, but removing rotation would hide real palm mistakes, so rotation is measured instead.</li>
+  <li><strong>Depth from one image.</strong> MediaPipe's z values are estimates, so tilt and twist are cross-checked against on-screen foreshortening and given a confidence.</li>
+  <li><strong>Thresholds.</strong> Low limits give false feedback on correct signs; high limits miss real errors (Figure 4).</li>
+  <li><strong>Mirroring and handedness.</strong> The live preview is mirrored but saved photos are not, which flips MediaPipe's left/right labels. One reference (E) is also a left hand. Normalization mirrors the hand whenever the two sides differ.</li>
+  <li><strong>Speed.</strong> Sending frames to the server adds delay. Keeping only one frame in flight and sending JPEG frames keeps live feedback responsive.</li>
+  <li><strong>Similar letters.</strong> M and N differ mainly in thumb placement and are easily confused.</li>
+</ul>
+
+<h3>Limitations and future work</h3>
+<ul>
+  <li>J and Z need motion and are not supported; this would require analysing sequences of frames.</li>
+  <li>Each letter has a single reference pose. Several references per letter would better cover natural differences between hands.</li>
+  <li>The feedback limits should be calibrated on labeled webcam examples, and could be set per letter or at different strictness levels for beginners and advanced learners.</li>
+  <li>The "Match" bar in the interface is not yet connected to a score.</li>
+</ul>
+<!-- TODO: add conclusion / key findings once results are final. -->
+
+<!-- ============================================================ -->
+<h2 id="references">References</h2>
+<ol>
+  <li>A. Nagaraj, "ASL Alphabet," Kaggle, 2018, doi: 10.34740/KAGGLE/DSV/29550.</li>
+  <li>Google, "<a href="https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker">Hand landmarks detection guide</a>," Google AI Edge, 2026.</li>
+  <li>F. Zhang et al., "<a href="https://arxiv.org/abs/2006.10214">MediaPipe Hands: On-device Real-time Hand Tracking</a>," arXiv:2006.10214, 2020.</li>
+  <li>G. Jocher, A. Chaurasia, and J. Qiu, "Ultralytics YOLO," software, 2023.</li>
+  <!-- TODO: confirm the source of asl_yolo.pt (its metadata names a project called "ASL-Identifier"). -->
+  <li>ASL letter detection model (<code>asl_yolo.pt</code>), pretrained Ultralytics YOLO weights. <em>Source TBD.</em></li>
+  <li>"<a href="https://www.kaggle.com/datasets/mrgeislinger/asl-rgb-depth-fingerspelling-spelling-it-out">ASL RGB-Depth Fingerspelling (Spelling It Out)</a>," Kaggle.</li>
+  <li>Google, "Pose classification options," ML Kit, 2024.</li>
+  <li>CDC, "<a href="https://www.cdc.gov/places/measure-definitions/disability.html">PLACES: Measure Definitions – Disability</a>."</li>
+  <li>PubMed 36423340, <a href="https://pubmed.ncbi.nlm.nih.gov/36423340/">https://pubmed.ncbi.nlm.nih.gov/36423340/</a>.</li>
+  <li>Google Research, "<a href="https://research.google/blog/developing-real-time-automatic-sign-language-detection-for-video-conferencing/">Developing Real-Time, Automatic Sign Language Detection for Video Conferencing</a>."</li>
+</ol>
+
+</main>
+
+<footer>CS 566, Fall 2026 · University of Wisconsin–Madison</footer>
+
+</body>
+</html>
