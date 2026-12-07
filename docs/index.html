@@ -17,6 +17,7 @@
 
 <nav>
   <a href="#links">Links</a>
+  <a href="#videos">Videos</a>
   <a href="#motivation">Motivation</a>
   <a href="#approach">Approach</a>
   <a href="#implementation">Implementation</a>
@@ -35,7 +36,28 @@
   <li><a href="proposal.html">Project proposal</a> (Sep 29)</li>
   <li><a href="midterm.html">Mid-term report</a> (Oct 29)</li>
   <li><a href="https://docs.google.com/presentation/d/1mRRXJ1j_GLbhXBnEW-N58DgZjcbMAjm2/edit?usp=sharing&amp;ouid=115218836157036550428&amp;rtpof=true&amp;sd=true">Final presentation slides</a></li>
+  <li><a href="#demo">Live application demo (video)</a></li>
+  <li><a href="#presentation">Final presentation (video)</a></li>
 </ul>
+
+<!-- ============================================================ -->
+<h2 id="videos">Videos</h2>
+<h3 id="demo">Application demo</h3>
+<figure>
+  <video controls playsinline preload="none" aria-label="ASL Alphabet Teacher application demo" style="display:block;width:100%;max-width:900px;height:auto;margin:0 auto;background:#000;">
+    <source src="videos/demo.mp4" type="video/mp4">
+    Your browser does not support embedded video.
+  </video>
+  <figcaption>Demonstration of the ASL Alphabet Teacher and its real-time feedback. <a href="videos/demo.mp4">Open video directly</a>.</figcaption>
+</figure>
+<h3 id="presentation">Final presentation</h3>
+<figure>
+  <video controls playsinline preload="none" aria-label="CS 566 final project presentation" style="display:block;width:100%;max-width:900px;height:auto;margin:0 auto;background:#000;">
+    <source src="videos/cs566_final_presentation.mp4" type="video/mp4">
+    Your browser does not support embedded video.
+  </video>
+  <figcaption>CS 566 final project presentation. <a href="videos/cs566_final_presentation.mp4">Open video directly</a>.</figcaption>
+</figure>
 
 <!-- ============================================================ -->
 <h2 id="motivation">Motivation</h2>
@@ -77,7 +99,9 @@
 <p>
   We do not train a new network. We reuse a pretrained ASL letter detector [7] and MediaPipe, so that our
   effort goes into pose comparison and useful feedback, which a classification score alone cannot
-  provide.
+  provide. Our main contribution is the geometric comparison and rule-based correction pipeline:
+  instead of returning only a predicted letter, we translate measurable pose differences into
+  actionable feedback.
 </p>
 
 <!-- ============================================================ -->
@@ -102,12 +126,11 @@
   <figure><img src="images/ui_camera.jpg" alt="Camera view"><figcaption>Camera view</figcaption></figure>
   <figure><img src="images/ui_viewer.jpg" alt="Capture viewer with landmarks"><figcaption>Capture viewer with landmarks</figcaption></figure>
 </div>
-<!-- TODO: replace with final UI screenshots (live mode, etc.) -->
 
 <h3>Data and hand landmarks</h3>
 <p>
   Reference poses come from the <a href="https://www.kaggle.com/datasets/grassknoted/asl-alphabet">Kaggle ASL Alphabet dataset</a> [1] (87,000 images, 29 classes). We
-  manually checked a subset of labels and ran MediaPipe on the images to obtain ground-truth landmarks
+  manually checked a subset of labels and ran MediaPipe on the images to obtain estimated reference landmarks
   for each letter. Each hand is represented by 21 landmarks with x, y and z coordinates.
 </p>
 <figure>
@@ -119,15 +142,17 @@
 <p>
   Letters are recognized by a YOLO model trained to detect ASL letters [7], covering the 24 static letters.
   On a full webcam frame the hand is small and the model often guesses wrong, so it runs a second time on a
-  tight crop around the MediaPipe landmarks. A letter is accepted at 70% confidence or higher, a cutoff we
-  chose from 25 labeled webcam photos; below that, the app shows its best guess without corrections.
+  tight crop around the MediaPipe landmarks to reduce background interference and increase the relative
+  size of the hand. A letter is accepted at 70% confidence or higher, a cutoff we chose from 25 labeled
+  webcam photos; below that, the app shows its best guess without corrections. These 25 images were used
+  for calibration rather than an independent test of generalization.
 </p>
 
 <h3>Pose comparison and feedback</h3>
 <p>
   After normalization, the comparison step measures how the user's hand differs from the reference.
-  Distances are expressed as ratios of palm length, so hand size and distance from the camera do not
-  matter.
+  Distances are expressed as ratios of palm length to reduce sensitivity to hand size and distance from
+  the camera. This does not eliminate errors caused by perspective, occlusion or inaccurate landmarks.
 </p>
 <table>
   <tr><th>Measurement</th><th>What it captures</th><th>Method</th></tr>
@@ -145,6 +170,16 @@
   for a gap) are converted into short sentences, at most three at a time.
 </p>
 
+<h3>Connection to CS 566 concepts</h3>
+<table>
+  <tr><th>Computer vision concept</th><th>Application in our system</th></tr>
+  <tr><td>Image transformations</td><td>Translation, scaling, reflection and aspect-ratio correction normalize the user's hand pose.</td></tr>
+  <tr><td>Geometric alignment and least squares</td><td>A Kabsch/Procrustes fit estimates palm rotation from corresponding landmarks.</td></tr>
+  <tr><td>Feature correspondence</td><td>Matching anatomical landmarks allow joint, bone and fingertip comparisons between the user and reference poses.</td></tr>
+  <tr><td>3D geometry and projection</td><td>Depth estimates and 2D palm shape help identify tilt, twist and foreshortening.</td></tr>
+  <tr><td>Deep learning and object detection</td><td>Pretrained YOLO and MediaPipe models provide letter predictions and hand landmarks.</td></tr>
+</table>
+
 <h3 id="run">How to run</h3>
 <pre>git clone https://github.com/rpodugu21/ASL-Alphabet-Teacher.git
 cd ASL-Alphabet-Teacher
@@ -155,6 +190,11 @@ py -3.12 -m venv .venv
 
 <!-- ============================================================ -->
 <h2 id="results">Results</h2>
+<p>
+  The examples below demonstrate the feedback qualitatively, while the synthetic threshold experiment
+  measures the trade-off between missed errors and unnecessary feedback. Letter classification and
+  real-world correction accuracy have not been independently quantified.
+</p>
 
 <h3>Feedback examples</h3>
 <p>For each letter, the left image shows an incorrect attempt with its feedback, and the right image shows the corrected sign.</p>
@@ -163,7 +203,7 @@ py -3.12 -m venv .venv
   <figure><img src="images/feedback_C_correct.jpg" alt="Letter C, correct"><figcaption>C: good match</figcaption></figure>
 </div>
 <div class="row">
-  <figure><img src="images/feedback_U_wrong.jpg" alt="Letter U, incorrect"><figcaption>U: ring and pinky not folded, fingers apart</figcaption></figure>
+  <figure><img src="images/feedback_U_wrong.jpg" alt="Letter U, incorrect"><figcaption>U: ring finger and pinky not folded under the thumb; extended fingers separated</figcaption></figure>
   <figure><img src="images/feedback_U_correct.jpg" alt="Letter U, correct"><figcaption>U: good match</figcaption></figure>
 </div>
 
@@ -176,12 +216,44 @@ py -3.12 -m venv .venv
     human-labeled.
   </figcaption>
 </figure>
+<p>
+  The experiment compares feedback threshold multipliers: 1.0&times; is the current setting, lower
+  multipliers make feedback stricter, and higher multipliers make it more permissive. Accuracy measures
+  whether feedback is triggered on severe cases and suppressed on near-reference cases. Severe-case
+  recall measures the proportion of severe cases that receive feedback, while the near-case
+  false-feedback rate measures the proportion of near-reference cases that receive feedback.
+</p>
+<table>
+  <tr><th>Threshold multiplier</th><th>Accuracy</th><th>Severe-case recall</th><th>Near-case false-feedback rate</th></tr>
+  <tr><td>0.25&times;</td><td>69%</td><td>98%</td><td>60%</td></tr>
+  <tr><td>0.35&times;</td><td>76%</td><td>88%</td><td>36%</td></tr>
+  <tr><td>0.50&times;</td><td>76%</td><td>70%</td><td>18%</td></tr>
+  <tr><td>0.75&times;</td><td>70%</td><td>56%</td><td>16%</td></tr>
+  <tr><td><strong>1.00&times; (current)</strong></td><td>62%</td><td>38%</td><td>14%</td></tr>
+  <tr><td>1.50&times;</td><td>49%</td><td>12%</td><td>14%</td></tr>
+</table>
+<p><small>Values are approximate readings from Figure 3.</small></p>
+<p>
+  <strong>Finding:</strong> The current thresholds appear too lenient on the generated cases: only
+  38% of severe errors trigger feedback. Halving the thresholds increases accuracy from 62% to 76%
+  (+14 percentage points) and severe-case recall from 38% to 70% (+32 percentage points), while
+  increasing near-case false feedback from 14% to 18% (+4 percentage points). A 0.35&times; multiplier
+  achieves the same accuracy with higher severe-case recall but twice the near-case false-feedback
+  rate of 0.50&times;. For a learning tool that aims to avoid unnecessary corrections, 0.50&times;
+  is a promising candidate for further evaluation, not a validated replacement for the current setting.
+</p>
+<p>
+  This experiment measures whether feedback is triggered, not whether the specific correction is
+  accurate. Synthetic perturbations also do not fully capture real signing errors, self-occlusion
+  or landmark-estimation noise. Testing on independently labeled webcam images is needed before
+  drawing conclusions about real-world feedback accuracy.
+</p>
 
 <!-- ============================================================ -->
 <h2 id="discussion">Discussion</h2>
 <h3>Problems encountered</h3>
 <ul>
-  <li><strong>Small hands in a full frame.</strong> On a full webcam frame the fingers are tiny and YOLO guessed letters like Q or J; a second pass on a tight hand crop fixed this.</li>
+  <li><strong>Small hands in a full frame.</strong> On a full webcam frame the fingers are tiny and YOLO guessed letters like Q or J; a second pass on a tight hand crop was introduced to address this.</li>
   <li><strong>Confidence threshold.</strong> Too low and the user is corrected toward the wrong letter; too high and correct letters are rejected. We chose 70%.</li>
   <li><strong>Dataset vs. webcam.</strong> Kaggle images differ from live frames in lighting, background and hand size, so dataset accuracy does not directly carry over.</li>
   <li><strong>No error labels.</strong> The dataset only says which letter is shown, not what is wrong with an incorrect sign, so examples of specific errors had to be made and checked by hand.</li>
@@ -192,19 +264,32 @@ py -3.12 -m venv .venv
   <li><strong>Similar letters.</strong> M and N are both a fist with the thumb tucked under the fingers: three fingers for M, two for N. The thumb is hidden, so MediaPipe has to guess where it is, and the two letters get mixed up.</li>
 </ul>
 
+<h3>Failure cases and their implications</h3>
+<table>
+  <tr><th>Observed issue</th><th>Effect on feedback</th><th>Possible improvement</th></tr>
+  <tr><td>Similar letters M and N</td><td>Occluded thumb landmarks can lead to incorrect classification or pose comparison.</td><td>Use multiple views or additional evidence for occluded joints.</td></tr>
+  <tr><td>Rotated V reference</td><td>A correct user pose can receive misleading rotation advice.</td><td>Review reference orientation and use multiple validated reference poses per letter.</td></tr>
+  <tr><td>Missed severe synthetic errors</td><td>Overly permissive thresholds may give a learner false reassurance.</td><td>Calibrate thresholds on independently labeled real hand poses.</td></tr>
+</table>
+
 <h3>Limitations and future work</h3>
 <ul>
   <li>J and Z need motion (the hand draws the letter in the air) and are not supported; the app checks one frame at a time, so this would require analysing sequences of frames.</li>
   <li>Reference hands that are turned, such as V, should be replaced with upright examples.</li>
   <li>Thresholds could be set per letter, or at several strictness levels for beginners and advanced learners.</li>
+  <li>Because feedback targets the predicted letter, confident misclassifications may result in inappropriate corrections. Allowing the learner to select an intended letter could help.</li>
+  <li>Landmark estimates and a finite set of reference poses cannot capture all valid variations in signing. A larger evaluation with proficient ASL users is needed to establish feedback quality and educational effectiveness.</li>
 </ul>
 <h3>Conclusion</h3>
 <p>
   We built a local webcam tool that recognizes the 24 static ASL letters and tells the user what to fix.
   Recognition uses a pretrained YOLO letter detector and MediaPipe landmarks. Feedback comes from comparing
   the hand with a reference pose using fixed, explainable rules, so every suggestion can be traced to a
-  measured error. The main next steps are calibrating the limits on labeled webcam data, adding more
-  reference poses per letter, and supporting J and Z.
+  measured error. In the synthetic threshold experiment, reducing thresholds to 0.50&times; improved
+  accuracy from 62% to 76%, suggesting that better calibration could improve error detection without
+  substantially increasing unnecessary feedback. These results do not establish real-world correction
+  accuracy or learning outcomes. The main next steps are calibrating the limits on labeled webcam data,
+  adding more reference poses per letter, and supporting J and Z.
 </p>
 
 <!-- ============================================================ -->
@@ -217,7 +302,7 @@ py -3.12 -m venv .venv
   <li>Google, "Pose classification options," ML Kit, 2024.</li>
   <li>G. Jocher, A. Chaurasia, and J. Qiu, "Ultralytics YOLO," software, 2023.</li>
   <!-- TODO: confirm the source of asl_yolo.pt (its metadata names a project called "ASL-Identifier"). -->
-  <li>ASL letter detection model (<code>asl_yolo.pt</code>), pretrained Ultralytics YOLO weights. <em>Source TBD.</em></li>
+  <li>ASL letter detection model (<code>asl_yolo.pt</code>), pretrained Ultralytics YOLO weights. <em>Original model source and license: ___.</em></li>
   <li>"<a href="https://www.kaggle.com/datasets/mrgeislinger/asl-rgb-depth-fingerspelling-spelling-it-out">ASL RGB-Depth Fingerspelling (Spelling It Out)</a>," Kaggle.</li>
   <li>CDC, "<a href="https://www.cdc.gov/places/measure-definitions/disability.html">PLACES: Measure Definitions – Disability</a>."</li>
   <li>PubMed 36423340, <a href="https://pubmed.ncbi.nlm.nih.gov/36423340/">https://pubmed.ncbi.nlm.nih.gov/36423340/</a>.</li>
