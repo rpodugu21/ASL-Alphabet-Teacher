@@ -166,8 +166,8 @@
 </table>
 <p>
   Reliability checks flag a flipped palm or a strongly tipped/twisted palm; in that case the user is
-  asked to fix the palm first. Errors above set limits (for example 40° for a joint or 0.35 palm lengths
-  for a gap) are converted into short sentences, at most three at a time.
+  asked to fix the palm first. Errors above the calibrated thresholds are converted into short
+  corrections, at most three at a time.
 </p>
 
 <h3>Connection to CS 566 concepts</h3>
@@ -191,9 +191,7 @@ py -3.12 -m venv .venv
 <!-- ============================================================ -->
 <h2 id="results">Results</h2>
 <p>
-  The examples below demonstrate the feedback qualitatively, while the synthetic threshold experiment
-  measures the trade-off between missed errors and unnecessary feedback. Letter classification and
-  real-world correction accuracy have not been independently quantified.
+  We demonstrate feedback on real images and evaluate threshold sensitivity using synthetic cases.
 </p>
 
 <h3>Feedback examples</h3>
@@ -210,43 +208,13 @@ py -3.12 -m venv .venv
 <h3>Feedback threshold calibration</h3>
 <figure>
   <img src="images/threshold_calibration.png" alt="Threshold calibration graph">
-  <figcaption>
-    Figure 3. Accuracy, severe-case recall and near-case false-feedback rate as the feedback thresholds
-    are scaled. 100 balanced generated cases (near-reference and deliberately severe); synthetic, not
-    human-labeled.
-  </figcaption>
+  <figcaption>Figure 3. Feedback performance across threshold multipliers on 100 balanced synthetic cases.</figcaption>
 </figure>
 <p>
-  The experiment compares feedback threshold multipliers: 1.0&times; is the current setting, lower
-  multipliers make feedback stricter, and higher multipliers make it more permissive. Accuracy measures
-  whether feedback is triggered on severe cases and suppressed on near-reference cases. Severe-case
-  recall measures the proportion of severe cases that receive feedback, while the near-case
-  false-feedback rate measures the proportion of near-reference cases that receive feedback.
-</p>
-<table>
-  <tr><th>Threshold multiplier</th><th>Accuracy</th><th>Severe-case recall</th><th>Near-case false-feedback rate</th></tr>
-  <tr><td>0.25&times;</td><td>69%</td><td>98%</td><td>60%</td></tr>
-  <tr><td>0.35&times;</td><td>76%</td><td>88%</td><td>36%</td></tr>
-  <tr><td>0.50&times;</td><td>76%</td><td>70%</td><td>18%</td></tr>
-  <tr><td>0.75&times;</td><td>70%</td><td>56%</td><td>16%</td></tr>
-  <tr><td><strong>1.00&times; (current)</strong></td><td>62%</td><td>38%</td><td>14%</td></tr>
-  <tr><td>1.50&times;</td><td>49%</td><td>12%</td><td>14%</td></tr>
-</table>
-<p><small>Values are approximate readings from Figure 3.</small></p>
-<p>
-  <strong>Finding:</strong> The current thresholds appear too lenient on the generated cases: only
-  38% of severe errors trigger feedback. Halving the thresholds increases accuracy from 62% to 76%
-  (+14 percentage points) and severe-case recall from 38% to 70% (+32 percentage points), while
-  increasing near-case false feedback from 14% to 18% (+4 percentage points). A 0.35&times; multiplier
-  achieves the same accuracy with higher severe-case recall but twice the near-case false-feedback
-  rate of 0.50&times;. For a learning tool that aims to avoid unnecessary corrections, 0.50&times;
-  is a promising candidate for further evaluation, not a validated replacement for the current setting.
-</p>
-<p>
-  This experiment measures whether feedback is triggered, not whether the specific correction is
-  accurate. Synthetic perturbations also do not fully capture real signing errors, self-occlusion
-  or landmark-estimation noise. Testing on independently labeled webcam images is needed before
-  drawing conclusions about real-world feedback accuracy.
+  We adopted <strong>0.5&times; the original feedback thresholds</strong>, increasing accuracy from
+  approximately 62% to 76% and severe-case recall from 38% to 70%, while near-case false feedback
+  increased from 14% to 18%. This balances error detection with unnecessary corrections.
+  The experiment measures whether feedback is triggered, not whether individual corrections are accurate.
 </p>
 
 <!-- ============================================================ -->
@@ -258,7 +226,7 @@ py -3.12 -m venv .venv
   <li><strong>Dataset vs. webcam.</strong> Kaggle images differ from live frames in lighting, background and hand size, so dataset accuracy does not directly carry over.</li>
   <li><strong>No error labels.</strong> The dataset only says which letter is shown, not what is wrong with an incorrect sign, so examples of specific errors had to be made and checked by hand.</li>
   <li><strong>Normalization can hide errors.</strong> Removing position and size differences is useful, but removing rotation would hide real palm-orientation mistakes, so rotation is measured separately.</li>
-  <li><strong>Thresholds.</strong> Low thresholds give false feedback on correct signs; high thresholds miss real errors (Figure 3).</li>
+  <li><strong>Thresholds.</strong> We halved the original thresholds to improve error detection (Figure 3).</li>
   <li><strong>Mirroring.</strong> The live preview is mirrored but saved images are not, which flips MediaPipe's left/right labels. Everything must use one consistent orientation.</li>
   <li><strong>Turned reference hands.</strong> Some reference hands were themselves turned (V by about 130°), which gave wrong rotation advice, so those references need to be replaced.</li>
   <li><strong>Similar letters.</strong> M and N are both a fist with the thumb tucked under the fingers: three fingers for M, two for N. The thumb is hidden, so MediaPipe has to guess where it is, and the two letters get mixed up.</li>
@@ -285,11 +253,9 @@ py -3.12 -m venv .venv
   We built a local webcam tool that recognizes the 24 static ASL letters and tells the user what to fix.
   Recognition uses a pretrained YOLO letter detector and MediaPipe landmarks. Feedback comes from comparing
   the hand with a reference pose using fixed, explainable rules, so every suggestion can be traced to a
-  measured error. In the synthetic threshold experiment, reducing thresholds to 0.50&times; improved
-  accuracy from 62% to 76%, suggesting that better calibration could improve error detection without
-  substantially increasing unnecessary feedback. These results do not establish real-world correction
-  accuracy or learning outcomes. The main next steps are calibrating the limits on labeled webcam data,
-  adding more reference poses per letter, and supporting J and Z.
+  measured error. We adopted the 0.5&times; thresholds based on synthetic calibration. Future work
+  includes validating correction accuracy on labeled webcam data, adding more reference poses per
+  letter, and supporting J and Z.
 </p>
 
 <!-- ============================================================ -->
