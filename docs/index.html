@@ -181,12 +181,20 @@
 </table>
 
 <h3 id="run">How to run</h3>
+<p>Requires a webcam and Python 3.12. If you don't have Python 3.12, install it from <a href="https://www.python.org/downloads/">python.org</a> first.</p>
+<p><b>1. Get the code.</b> Either clone it with git:</p>
 <pre>git clone https://github.com/rpodugu21/ASL-Alphabet-Teacher.git
-cd ASL-Alphabet-Teacher
-py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install -r backend\requirements.txt     (Windows)
+cd ASL-Alphabet-Teacher</pre>
+<p>or <a href="https://github.com/rpodugu21/ASL-Alphabet-Teacher/archive/refs/heads/main.zip">download the ZIP</a>, unzip it, and open a terminal in the unzipped <code>ASL-Alphabet-Teacher-main</code> folder.</p>
+<p><b>2. Set up and start the server.</b> On Windows (PowerShell):</p>
+<pre>py -3.12 -m venv .venv
+.venv\Scripts\python -m pip install -r backend\requirements.txt
 .venv\Scripts\python backend\server.py</pre>
-<p>Requires Python 3.12 and a webcam. Then open <code>http://localhost:5000</code> and allow camera access.</p>
+<p>On macOS or Linux:</p>
+<pre>python3.12 -m venv .venv
+.venv/bin/python -m pip install -r backend/requirements.txt
+.venv/bin/python backend/server.py</pre>
+<p>The install downloads PyTorch and other large packages, so the first run can take a while. When the server is ready, open <code>http://localhost:5000</code> and allow camera access.</p>
 
 <!-- ============================================================ -->
 <h2 id="results">Results</h2>

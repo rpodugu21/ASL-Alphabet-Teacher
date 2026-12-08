@@ -8,7 +8,8 @@ show feedback by comparing hand landmarks with reference poses.
 
 ### Requirements
 
-- Python 3.12
+- Python 3.12. If you don't have it, install it from
+  [python.org](https://www.python.org/downloads/) first.
 - A webcam, and a browser that can access it
 - The model files:
   - `backend/models/asl_yolo.pt`
@@ -17,6 +18,22 @@ show feedback by comparing hand landmarks with reference poses.
 The model files are required at those exact paths. They may not be included in
 every copy of the project; if either is missing, obtain it from the project
 maintainer before starting the server.
+
+### Get the code
+
+Either clone the repository with git:
+
+```bash
+git clone https://github.com/rpodugu21/ASL-Alphabet-Teacher.git
+cd ASL-Alphabet-Teacher
+```
+
+or [download the ZIP](https://github.com/rpodugu21/ASL-Alphabet-Teacher/archive/refs/heads/main.zip),
+unzip it, and open a terminal in the unzipped `ASL-Alphabet-Teacher-main`
+folder.
+
+Either way, you end up in the project folder. Then follow the steps for your
+operating system below.
 
 ### Windows (PowerShell)
 
